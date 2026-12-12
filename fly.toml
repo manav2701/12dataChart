@@ -1,0 +1,20 @@
+app = "aether"
+primary_region = "bom"
+
+[build]
+
+[env]
+  SYMBOLS = "BTC/USD,ETH/USD,SOL/USD,XRP/USD"
+  STATIC_DIR = "/static"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false   # in-memory state + one upstream socket: never stop
+  auto_start_machines = true
+  min_machines_running = 1
+  max_machines_running = 1     # upstream allows 3 connections total; one instance only
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "1gb"

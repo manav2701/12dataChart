@@ -1,0 +1,74 @@
+# Aether
+
+Real-time market charts for people and agents. Twelve Data hackathon, Dec 2026.
+
+One Rust process ingests ticks, aggregates them into seven timeframes, and
+serves the same state twice: as a compact binary stream for the browser, and as
+JSON for agents.
+
+## Run
+
+```
+docker compose up --build
+# http://localhost:8080
+```
+
+With no `TD_API_KEY` the server runs the synthetic feed and generates 120,000
+bars of 1-minute history at boot, so the whole UI works offline.
+
+With a key, it backfills 5,000 real bars per symbol through `POST /batch` and
+streams live ticks from `wss://ws.twelvedata.com/v1/quotes/price`.
+
+## Why it is built this way
+
+- **The feed is ticks, not candles.** There is no OHLCV stream upstream, so
+  multi-timeframe aggregation is the backend's job. One tick updates seven
+  rings and fans out, allocating nothing.
+- **Three upstream connections per API key, total.** One process holds one
+  socket. No autoscaling, no serverless, one machine.
+- **`day_volume` is cumulative.** Per-bar volume is the delta.
+- **Binary to the browser, JSON to agents.** A 5,000-bar snapshot is 240KB
+  binary against ~1.4MB of JSON, and the browser does no parsing.
+
+## Endpoints
+
+| | |
+|---|---|
+| `GET /health` | liveness |
+| `GET /v1/symbols` | symbol list with last price |
+| `GET /v1/chart/{slug}?interval=1min&limit=500` | candles as JSON |
+| `WS /ws` | binary stream; send `{"action":"subscribe","symbol":"BTC-USD","tf":"1min"}` |
+
+Slugs use `-` where symbols use `/`: `BTC/USD` is `BTC-USD`.
+
+## Wire format
+
+Header is 8 bytes little-endian: `[u8 type][u8 tf][u16 sym][u32 seq]`.
+
+| type | payload |
+|---|---|
+| 1 `TICK` | `i64 ts`, `f64 price` |
+| 2 `BAR_UPD` | `Bar` (48B) |
+| 3 `BAR_CLOSE` | `Bar` (48B) |
+| 4 `SNAPSHOT` | `u32 count`, then `count` x `Bar` |
+
+`Bar` is `i64 t`, then `f64 o,h,l,c,v` — exactly 48 bytes, no padding.
+
+## Layout
+
+```
+server/src/model      Bar, Tick, Tf
+server/src/engine     ring buffer, aggregator, hub
+server/src/feed       source trait, twelvedata ws, rest backfill, synthetic
+server/src/api        binary protocol, rest handlers, browser websocket
+web/lib               typed-array series, binary decoder, transport
+web/lib/render        rAF engine + canvas layers
+```
+
+See ARCHITECTURE.md for the full plan.
+
+## Note on this machine
+
+Windows Application Control blocks cargo from executing build scripts, so the
+server is built in Docker rather than natively. `docker compose up --build` is
+the dev loop.

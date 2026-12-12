@@ -1,0 +1,161 @@
+mod api;
+mod config;
+mod engine;
+mod feed;
+mod model;
+
+use axum::routing::get;
+use axum::Router;
+use bytes::Bytes;
+use config::{Config, FeedKind};
+use engine::aggregator::Ev;
+use engine::Hub;
+use model::{Tf, Tick};
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+use tower_http::cors::CorsLayer;
+use tower_http::services::{ServeDir, ServeFile};
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "aether=info,tower_http=warn".into()),
+        )
+        .init();
+
+    let cfg = Config::from_env();
+    let feed_kind = cfg.resolved_feed();
+    tracing::info!(?feed_kind, symbols = ?cfg.symbols, port = cfg.port, "booting");
+
+    let hub = Hub::new(&cfg.symbols);
+
+    boot_history(&cfg, &hub).await;
+
+    // ---- ingest ----------------------------------------------------------
+    let (tick_tx, tick_rx) = mpsc::channel::<Tick>(8192);
+
+    let source = match feed_kind {
+        FeedKind::TwelveData => {
+            let key = cfg.api_key.clone().expect("TD_API_KEY required for twelvedata feed");
+            let index: HashMap<String, u16> =
+                cfg.symbols.iter().enumerate().map(|(i, s)| (s.clone(), i as u16)).collect();
+            feed::Source::TwelveData(feed::twelvedata_ws::TwelveData {
+                api_key: key,
+                symbols: cfg.symbols.clone(),
+                index: Arc::new(index),
+            })
+        }
+        _ => feed::Source::Synthetic(feed::synthetic::Synthetic::new(&cfg.symbols)),
+    };
+
+    tokio::spawn(async move {
+        if let Err(e) = source.run(tick_tx).await {
+            tracing::error!(error = %e, "feed terminated");
+        }
+    });
+
+    tokio::spawn(ingest_loop(hub.clone(), tick_rx));
+
+    // ---- http ------------------------------------------------------------
+    let static_dir = cfg.static_dir.clone();
+    let index = format!("{static_dir}/index.html");
+    let serve = ServeDir::new(&static_dir).fallback(ServeFile::new(index));
+
+    let app = Router::new()
+        .route("/health", get(api::rest::health))
+        .route("/v1/symbols", get(api::rest::symbols))
+        .route("/v1/chart/{slug}", get(api::rest::chart))
+        .route("/ws", get(api::ws_human::handler))
+        .with_state(hub.clone())
+        .fallback_service(serve)
+        .layer(CorsLayer::permissive());
+
+    let addr = format!("0.0.0.0:{}", cfg.port);
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    tracing::info!(%addr, static_dir = %cfg.static_dir, "listening");
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+/// Load history once at boot: real bars if there is a key, deterministic
+/// synthetic bars otherwise, so the renderer always has depth to scroll.
+async fn boot_history(cfg: &Config, hub: &Arc<Hub>) {
+    let now = feed::synthetic::now_ms();
+
+    if let Some(key) = &cfg.api_key {
+        match feed::rest::backfill_batch(key, &cfg.symbols, Tf::M1, 5000).await {
+            Ok(map) => {
+                let mut any = false;
+                for (sym, bars) in &map {
+                    if bars.is_empty() { continue; }
+                    if let Some(id) = hub.id_of(sym) {
+                        hub.load_history(id, Tf::M1, bars);
+                        rollup(hub, id, bars);
+                        any = true;
+                    }
+                }
+                if any {
+                    tracing::info!("history loaded from upstream");
+                    return;
+                }
+                tracing::warn!("upstream returned no usable history; falling back to synthetic");
+            }
+            Err(e) => tracing::warn!(error = %e, "backfill failed; falling back to synthetic"),
+        }
+    }
+
+    for (i, sym) in cfg.symbols.iter().enumerate() {
+        let bars = feed::rest::synth_history(sym, Tf::M1, cfg.synth_history_bars, now);
+        hub.load_history(i as u16, Tf::M1, &bars);
+        rollup(hub, i as u16, &bars);
+    }
+    tracing::info!(bars = cfg.synth_history_bars, "synthetic history loaded");
+}
+
+/// Build the higher timeframes from the 1-minute series we just loaded.
+fn rollup(hub: &Arc<Hub>, id: u16, m1: &[model::Bar]) {
+    for tf in [Tf::M5, Tf::M15, Tf::H1, Tf::D1] {
+        let step = tf.ms();
+        let mut out: Vec<model::Bar> = Vec::new();
+        for b in m1 {
+            let slot = b.t - b.t.rem_euclid(step);
+            match out.last_mut() {
+                Some(cur) if cur.t == slot => {
+                    if b.h > cur.h { cur.h = b.h; }
+                    if b.l < cur.l { cur.l = b.l; }
+                    cur.c = b.c;
+                    cur.v += b.v;
+                }
+                _ => out.push(model::Bar { t: slot, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }),
+            }
+        }
+        hub.load_history(id, tf, &out);
+    }
+}
+
+/// The hot path: tick in, bars updated, frames out. Allocates nothing per tick
+/// beyond the frame that actually goes on the wire.
+async fn ingest_loop(hub: Arc<Hub>, mut rx: mpsc::Receiver<Tick>) {
+    let mut scratch: Vec<Ev> = Vec::with_capacity(32);
+    while let Some(tick) = rx.recv().await {
+        hub.ingest(&tick, &mut scratch);
+        if hub.tx.receiver_count() == 0 {
+            continue; // nobody watching: skip serialisation entirely
+        }
+        for ev in scratch.iter() {
+            let seq = hub.next_seq();
+            let frame = match ev {
+                Ev::Tick { sym, ts, price } => api::proto::tick(*sym, seq, *ts, *price),
+                Ev::BarUpd { sym, tf, bar } =>
+                    api::proto::bar(api::proto::MSG_BAR_UPD, *sym, tf.code(), seq, bar),
+                Ev::BarClose { sym, tf, bar } =>
+                    api::proto::bar(api::proto::MSG_BAR_CLOSE, *sym, tf.code(), seq, bar),
+            };
+            let _ = hub.tx.send(Arc::new(Bytes::from(frame)));
+        }
+    }
+    tracing::error!("ingest loop ended");
+}

@@ -1,0 +1,12 @@
+services:
+  aether:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      TD_API_KEY: "${TD_API_KEY:-}"
+      SYMBOLS: "${SYMBOLS:-BTC/USD,ETH/USD,SOL/USD,XRP/USD}"
+      FEED: "${FEED:-auto}"
+      SYNTH_HISTORY: "${SYNTH_HISTORY:-120000}"
+      RUST_LOG: "aether=info"
+    restart: unless-stopped
