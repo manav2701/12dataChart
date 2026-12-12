@@ -307,3 +307,90 @@ These look like they could be simplified. They cannot.
   for no measurable gain.
 - **MCP is hand-rolled, not `rmcp`.** It is ~375 lines and has no version
   skew with whatever the judges' client speaks.
+
+---
+
+# 13 Dec, 03:00 — the terminal, the platform and the avatar
+
+## What changed
+
+**The chart is now two charts.** `/terminal` mounts TradeCanvas (MIT) on
+Aether's own feed; `/horizon` is still Aether's own renderer with the
+forecast cone and the hindcast. Both read the same Rust engine. Nothing was
+thrown away.
+
+Counted off the running build, not a README: **25 chart types, 143
+indicators, 76 drawing tools**, plus depth, tape, replay, layouts, alerts
+and paper trading. `FEATURES.md` lists them by name.
+
+**New files worth knowing about**
+
+| file | what it is |
+|---|---|
+| `web/lib/feed/aether.ts` | the DataFeed. `getBars` over REST, `subscribeBars` over the binary socket |
+| `web/lib/bridge.ts` | ViewCmd → TradeCanvas. The only place `1min`→`1m` and `bb20_2`→`bb,{period,stdDev}` happen |
+| `web/lib/gambit.ts` | the palette. One hue, plus three candle schemes |
+| `web/components/Terminal.tsx` | the widget. `onReady` publishes `window.__aether` |
+| `web/components/Avatar.tsx` | the cat, with seven states |
+| `web/components/Assistant.tsx` | mic + chat dock, drives the chart through the bridge |
+
+**The engine gained paging.** `Ring::before(t, n)` returns the bars older
+than `t`, exclusive. Exclusive matters: include the anchor and the chart
+stutters every time it pages. There is a test for exactly that.
+
+## Traps this session found
+
+1. **Next static export writes `terminal.html`, not `terminal/index.html`.**
+   ServeDir then falls through to the SPA index and you get the old page
+   while swearing the build worked. Fixed with `trailingSlash: true`.
+
+2. **The stale binary bites again.** `cargo test` does not rebuild
+   `release/aether`. Paging looked broken for ten minutes because the
+   running server predated the change. `cargo build --release`, then
+   restart, every time.
+
+3. **TradeCanvas needs enum-constrained tool schemas.** Unconstrained, a
+   model emits `15m`, `ETH`, `"Bollinger Bands"`. With `enum` on the
+   parameter it emits `15min`, `ETH/USD`, `bb20_2` — our exact grammar.
+   This applies to the Gemini Live tools too.
+
+4. **`fly apps create aether` fails: the name is taken globally.** The app
+   is `aether-charts`, and `fly.toml` says so.
+
+## Gemini Live, proven on the real key
+
+Tested end to end, not read about:
+
+```
+setup complete        609ms
+tool call (correct)  1030ms   {"symbol":"ETH/USD","interval":"15min","indicators":["bb20_2"]}
+first audio          1734ms   (1125ms after the question)
+5.0s of speech, voice "Puck"
+```
+
+`gemini-3.8-live` is available on the key, and **function calling worked** —
+the forum reports of 1008 errors are against older native-audio previews.
+`gemini-4-live` is also on the key and untested.
+
+The dock currently uses the browser's own speech recognition, which is free
+and works offline from Gemini. Swapping it for Live is a contained job:
+capture 16kHz PCM, stream it up the socket, play the 24kHz PCM back, and
+route `toolCall` through `lib/bridge.ts`, which already does the applying.
+
+## Left undone, deliberately
+
+- **The Horizon cone is not on the pro terminal.** The overlay plugin API
+  works (verified: a plugin draws on the main layer), but `viewport.visibleRange`
+  is in **bar indices**, the price axis eats 72px that `chartRect` excludes,
+  and a forecast extends past the last bar — so it needs right-margin
+  handling and a refetch on every pan. An hour, not ten minutes. Horizon
+  remains excellent on its own page.
+- **The feed still serves one real symbol.** Per Twelve Data's docs this is a
+  *trial symbol whitelist*, not a count limit: Pro and above lift it. The
+  paid key should fix symbols, the 8-credit cap, and very likely the
+  minute-aligned timestamps too. **It will not fix crypto volume** — the
+  same free key returns volume for AAPL and not for BTC/USD, so it is the
+  asset class, not the plan.
+- `getAvailableIndicators()` lists 143 ids; `lib/bridge.ts` maps the common
+  dozen explicitly and passes the rest through. A command naming an exotic
+  indicator will mostly work and occasionally no-op.

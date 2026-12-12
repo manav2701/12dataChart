@@ -1,4 +1,4 @@
-app = "aether"
+app = "aether-charts"
 primary_region = "bom"
 
 [build]
