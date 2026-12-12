@@ -168,22 +168,27 @@ The user has a **$30 Groq plan**: cost is irrelevant (~$0.004 a question),
 so prefer a stronger model — `openai/gpt-oss-120b` or Kimi K2 on Groq are
 better at tool-calling than Llama 3.3 70B. Change `LLM_MODEL` only.
 
-### Phase 7c — Frontend layout *(the user explicitly wants this, 2h)*
+### Phase 7c — Frontend layout *(first pass done; polish remains)*
 
-The current layout is a toolbar, a canvas and a 320px right rail with four
-tabs. It is functional and consistent but it is a developer's layout. What
-would help most, in order:
+**Done:** the toolbar is one row with a real hierarchy — brand, symbol,
+large price with the 1h change beside it, intervals as a segmented control,
+and the six indicator chips collapsed into one popover that shows how many
+are on. Diagnostics sit far right. The rail went 320px → 384px because a
+conversation in a 320px column wraps every sentence three times. A legend
+sits top-left of the plot explaining the bands, the median, the path count
+and the live coverage figure, and degrades in two steps on narrow windows
+(drops the sentence at 1180px, drops the median key at 900px).
 
-1. **The rail is too narrow for the chat.** At 320px the conversation is
-   cramped. Consider a wider rail (380–420px) or letting the user drag it.
-2. **The top toolbar is two rows of unlabelled chips.** Group them: symbol
-   and interval on one line, indicators behind a single "Indicators"
-   popover rather than six permanent buttons.
-3. **There is no title, no branding, no legend.** A judge looking at a
-   screenshot cannot tell what the cloud is. A small legend under the
-   chart — "80% band · median · last price" — would earn its space.
-4. **Mobile is untested and almost certainly broken.** Probably fine to
+**Still worth doing:**
+
+1. **Mobile is untested and almost certainly broken.** Probably fine to
    ignore; confirm nobody will open it on a phone.
+2. **The rail is not resizable.** A drag handle would be nice and is maybe
+   40 minutes. Low priority.
+3. **The four rail tabs could carry state badges** — an unread dot on Ask
+   when an agent replies, the coverage number on Horizon.
+4. **Empty states.** Switching symbol shows a blank chart for ~300ms with
+   no spinner. A one-line skeleton would stop it looking broken.
 5. Do not touch `lib/render/*` for layout work. The renderer takes its size
    from a `ResizeObserver` and will follow whatever the CSS does.
 
