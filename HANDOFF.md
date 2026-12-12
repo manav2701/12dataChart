@@ -31,10 +31,25 @@ Four decisions everything else follows from:
 
 ## 2. Build and run
 
-Rust **cannot be built natively on this machine** — Windows Application
-Control blocks cargo build scripts machine-wide (os error 4551 on any
-proc-macro crate, in any directory). Docker Desktop's Linux engine would not
-start either. Everything builds in **WSL Ubuntu**.
+Rust **cannot be built natively on this machine**, and the cause is now
+identified: **Smart App Control is on and enforcing**.
+
+    HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy
+      VerifiedAndReputablePolicyState = 1      (0 off, 1 enforced, 2 eval)
+
+Smart App Control blocks unsigned executables with no reputation. A cargo
+build script is exactly that — a freshly compiled binary nobody has ever
+seen — so every proc-macro crate dies with os error 4551, in any directory,
+with any target dir. Retested 13 Dec: unchanged, fails on `generic-array`.
+
+**Do not turn it off.** It can only be disabled, never re-enabled without
+reinstalling Windows, and WSL builds this project in 45 seconds cold and
+under a second warm. There is nothing to gain.
+
+Docker Desktop's Linux engine still will not start (`docker version` hangs
+until killed). Not worth chasing: WSL is the same kernel without the daemon.
+
+Everything builds in **WSL Ubuntu**.
 
 ```bash
 # build (release; ~45s cold, ~3s incremental)
