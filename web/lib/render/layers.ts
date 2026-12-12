@@ -1,24 +1,30 @@
 import { Series } from '../series';
 import { Line } from '../indicators';
 import type { Cloud, Forecast } from '../horizon';
+import { coneAlpha, type Palette } from '../theme';
 
-export interface Theme {
-  bg: string; grid: string; text: string; dim: string;
-  up: string; down: string; upFill: string; downFill: string;
-  accent: string;
-}
-
-export const THEME: Theme = {
-  bg: '#0a0b0d',
-  grid: '#15181f',
-  text: '#e6e8ec',
-  dim: '#7b8291',
-  up: '#26c08a',
-  down: '#f0556d',
-  upFill: '#26c08a',
-  downFill: '#f0556d',
-  accent: '#6c8cff',
+/**
+ * The live palette, filled from CSS by `applyPalette`.
+ *
+ * Mutated in place rather than reassigned so that every module which
+ * imported it keeps pointing at the same object. The starting values are
+ * the dark theme's, and exist only so the first frame has something to draw
+ * with if it beats `applyPalette` to the canvas.
+ */
+export const THEME: Palette = {
+  bg: '#06070b', panel: '#0b0d13', elev: '#151822', line: '#1e2230', grid: '#121520',
+  text: '#fbfcff', dim: '#8a90a0', faint: '#565c6b',
+  up: '#efe6f0', down: '#b4608f',
+  accent: '#c087aa', accentDim: '#7a5269', accentSoft: '#d9afc9',
+  cone: '#7e9ee4', coneMed: '#c3d0ef', coneFill: '96, 126, 214',
+  tagInk: '#06070a', cross: '#2b3040', future: '#4a5162',
+  inds: ['#7e9ee4', '#d4a373', '#9b8fc4', '#6fb3a8', '#c087aa', '#8fa86b'],
 };
+
+/** Copy a palette into THEME, keeping the identity every module holds. */
+export function applyPalette(p: Palette) {
+  Object.assign(THEME, p);
+}
 
 export interface Geom {
   w: number; h: number;
@@ -115,13 +121,13 @@ export function drawGrid(
       ctx.moveTo(x, 0);
       ctx.lineTo(x, bottomY(g));
     }
-    ctx.fillStyle = future ? '#4a5162' : THEME.dim;
+    ctx.fillStyle = future ? THEME.future : THEME.dim;
     ctx.fillText(fmtTime(t, spanMs), x, bottomY(g) + 7);
   }
   ctx.fillStyle = THEME.dim;
   ctx.stroke();
 
-  ctx.strokeStyle = '#242833';
+  ctx.strokeStyle = THEME.line;
   ctx.beginPath();
   ctx.moveTo(g.plotW + 0.5, 0);
   ctx.lineTo(g.plotW + 0.5, g.h);
@@ -290,9 +296,9 @@ function paint(
   ctx.stroke(downWicks);
 
   if (bodies && upBodies && downBodies) {
-    ctx.fillStyle = THEME.upFill;
+    ctx.fillStyle = THEME.up;
     ctx.fill(upBodies);
-    ctx.fillStyle = THEME.downFill;
+    ctx.fillStyle = THEME.down;
     ctx.fill(downBodies);
   }
 
@@ -328,11 +334,11 @@ export function drawFx(
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
-    label(ctx, g.plotW + 2, y, fmtPrice(last, (v.pMax - v.pMin) / 100), col, '#06070a', 'left');
+    label(ctx, g.plotW + 2, y, fmtPrice(last, (v.pMax - v.pMin) / 100), col, THEME.tagInk, 'left');
   }
 
   if (!cross.on) return;
-  ctx.strokeStyle = '#4a5162';
+  ctx.strokeStyle = THEME.future;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   ctx.moveTo(Math.round(cross.x) + 0.5, 0);
@@ -343,11 +349,11 @@ export function drawFx(
   ctx.setLineDash([]);
 
   const p = yToPrice(cross.y, g, v);
-  label(ctx, g.plotW + 2, cross.y, fmtPrice(p, (v.pMax - v.pMin) / 100), '#2b3040', THEME.text, 'left');
+  label(ctx, g.plotW + 2, cross.y, fmtPrice(p, (v.pMax - v.pMin) / 100), THEME.cross, THEME.text, 'left');
 
   const i = Math.round(xToIdx(cross.x, g, v));
   if (i >= 0 && i < s.len) {
-    label(ctx, cross.x, bottomY(g) + 10, fmtTime(s.t[i], v.span * tfMs), '#2b3040', THEME.text, 'center');
+    label(ctx, cross.x, bottomY(g) + 10, fmtTime(s.t[i], v.span * tfMs), THEME.cross, THEME.text, 'center');
   }
 }
 
@@ -661,7 +667,7 @@ export function drawAnnos(
       ctx.beginPath();
       ctx.arc(x, y, 4.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#06070a';
+      ctx.strokeStyle = THEME.bg;
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.lineWidth = 1;
@@ -695,7 +701,7 @@ function tag(
   if (x + w > g.plotW) x = Math.max(0, x - w - 14);
   y = Math.max(8, Math.min(y, g.plotH - 8));
   ctx.globalAlpha = 0.9;
-  ctx.fillStyle = '#12151c';
+  ctx.fillStyle = THEME.elev;
   ctx.fillRect(x, y - 8, w, 16);
   ctx.fillStyle = col;
   ctx.fillRect(x, y - 8, 2, 16);
@@ -806,8 +812,8 @@ export function drawHorizon(
   // the reference for this for thirty years for a reason: discrete bands
   // of one hue are read correctly at a glance, and a continuous gradient
   // is not.
-  bandFill(ctx, g, v, anchor, fc.origin, q.p10, q.p90, 'rgba(96,126,214,0.07)');
-  bandFill(ctx, g, v, anchor, fc.origin, q.p25, q.p75, 'rgba(96,126,214,0.09)');
+  bandFill(ctx, g, v, anchor, fc.origin, q.p10, q.p90, coneAlpha(THEME, 0.07));
+  bandFill(ctx, g, v, anchor, fc.origin, q.p25, q.p75, coneAlpha(THEME, 0.09));
 
   // --- edges ------------------------------------------------------------
   // The outer band gets a real line. An edge is what separates a diagram
@@ -819,7 +825,7 @@ export function drawHorizon(
     [q.p25, 0.26, 1], [q.p75, 0.26, 1],
   ] as [number[], number, number][]) {
     ctx.globalAlpha = alpha;
-    ctx.strokeStyle = '#7e9ee4';
+    ctx.strokeStyle = THEME.cone;
     ctx.lineWidth = width;
     fwdPath(ctx, g, v, anchor, fc.origin, arr);
     ctx.stroke();
@@ -840,7 +846,7 @@ export function drawHorizon(
   // state of a chart someone is trying to read.
   for (const gh of (ghosts && fc.ghosts) || []) {
     ctx.strokeStyle =
-      gh.label === 'bull' ? '#4f8f74' : gh.label === 'bear' ? '#9c5f68' : '#6b7488';
+      gh.label === 'bull' ? THEME.up : gh.label === 'bear' ? THEME.down : THEME.faint;
     ctx.globalAlpha = 0.42;
     ctx.lineWidth = 1;
     fwdPath(ctx, g, v, anchor, fc.origin, gh.path);
@@ -850,7 +856,7 @@ export function drawHorizon(
 
   // --- median, on top ---------------------------------------------------
   if (q.p50?.length === steps) {
-    ctx.strokeStyle = '#c3d0ef';
+    ctx.strokeStyle = THEME.coneMed;
     ctx.lineWidth = 1.4;
     // Dashed because it has not happened. A solid line through the future
     // is the single easiest way to make a forecast look like a promise.
@@ -866,7 +872,7 @@ export function drawHorizon(
   // --- the "now" divider ------------------------------------------------
   if (x0 >= 0 && x0 <= g.plotW) {
     ctx.save();
-    ctx.strokeStyle = '#39405a';
+    ctx.strokeStyle = THEME.cross;
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
     ctx.moveTo(Math.round(x0) + 0.5, 0);

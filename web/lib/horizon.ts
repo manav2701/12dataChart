@@ -16,6 +16,7 @@
  */
 
 import { apiBase } from './transport';
+import { readPalette, type Palette } from './theme';
 
 export interface Quantiles {
   p10: number[];
@@ -129,6 +130,20 @@ export class Cloud {
     return !!this.cur;
   }
 
+  /**
+   * Force the next `render` to rebuild the bitmap.
+   *
+   * `render` rebuilds the bitmap from the lookup table on every call, so the
+   * new colours arrive as soon as the engine redraws. What this clears is
+   * the crossfade: mid-blend, `prev` holds a grid that would be re-coloured
+   * with the new table and fade *into* the same grid, a 300ms dissolve
+   * between two identical images.
+   */
+  repaint() {
+    this.prev = undefined;
+    this.at = 0;
+  }
+
   /** True while the crossfade is still running, so the engine keeps repainting. */
   get animating() {
     return !!this.prev && performance.now() - this.at < FADE_MS;
@@ -153,8 +168,6 @@ export class Cloud {
         const src = x * rows + y;
         let v = cur[src];
         if (prev && t < 1) v = prev[src] * (1 - t) + v * t;
-        // gamma < 1 lifts the thin outer density so the cone's edges are
-        // visible instead of crushed to black.
         // The ramp is a lookup, not a computation: this loop runs for every
         // cell of every frame of the crossfade, and the obvious version
         // allocated two arrays per pixel — 23,000 allocations a frame, which
@@ -238,60 +251,57 @@ function smooth(a: Float32Array, cols: number, rows: number) {
 }
 
 const LUT_N = 256;
-/** RGBA lookup table, built once. */
-const LUT = (() => {
-  const t = new Uint8ClampedArray(LUT_N * 4);
-  for (let i = 0; i < LUT_N; i++) {
-    const v = i / (LUT_N - 1);
-    // Gamma above 1 now, not below. The old 0.55 lifted the sparse outer
-    // density so hard that the whole cone sat near full brightness and
-    // read as one glowing blob; 1.35 keeps the thin tails thin and lets
-    // the spine be the only bright part.
-    const a = Math.pow(v, 1.35);
-    const c = ramp(a);
-    t[i * 4] = c[0];
-    t[i * 4 + 1] = c[1];
-    t[i * 4 + 2] = c[2];
-    // Peak opacity 0.42. The cloud is the texture behind the bands, not
-    // the subject: the grid and the price axis have to stay readable
-    // through it or the chart stops being a chart.
-    t[i * 4 + 3] = Math.round(Math.min(1, a) * 132);
-  }
-  return t;
-})();
+
+/** RGBA lookup, rebuilt whenever the theme changes. */
+let LUT = new Uint8ClampedArray(LUT_N * 4);
+
+function hex(c: string): [number, number, number] {
+  const h = c.trim().replace('#', '');
+  const n = h.length === 3
+    ? parseInt(h.split('').map((x) => x + x).join(''), 16)
+    : parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mix(a: [number, number, number], b: [number, number, number], u: number): [number, number, number] {
+  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+}
 
 /**
- * Density → colour.
+ * Density → colour, derived from the palette rather than written down.
  *
- * One hue, low saturation, no warm core.
+ * The ramp runs background → cone → cone-highlight. That one formula gives
+ * the right answer in both themes without a second hardcoded list: on dark
+ * it climbs out of near-black into blue and brightens, and on paper it sinks
+ * from white into blue and deepens. Density always means *more ink*, which
+ * is the only reading that survives changing the background.
  *
- * The first version ran indigo → accent blue → warm cream and composited
- * with `lighter`, which is how you draw a lens flare: additive blending
- * over a dark chart turns any overlap into glow, and a second hue at the
- * centre made it read as a heatmap pasted over the candles rather than
- * part of them. Professional forecast charts — the Bank of England fan is
- * the canonical one — are monochrome and let shape carry the information.
- * So this is a single blue, lifting only in value, and it is drawn
- * source-over like everything else on the canvas.
+ * It was previously four fixed stops tuned for a black page. On the light
+ * theme that ramp started at navy — the sparse tails of the cone, which
+ * should be the faintest part of it, came out as the darkest.
  */
-function ramp(a: number): [number, number, number] {
-  const stops: [number, number, number, number][] = [
-    [0.0, 46, 60, 104],
-    [0.45, 78, 104, 176],
-    [0.8, 126, 158, 228],
-    [1.0, 170, 196, 248],
-  ];
-  for (let i = 1; i < stops.length; i++) {
-    if (a <= stops[i][0]) {
-      const [a0, r0, g0, b0] = stops[i - 1];
-      const [a1, r1, g1, b1] = stops[i];
-      const u = (a - a0) / (a1 - a0 || 1);
-      return [r0 + (r1 - r0) * u, g0 + (g1 - g0) * u, b0 + (b1 - b0) * u].map(Math.round) as
-        [number, number, number];
-    }
+export function rebuildCloudLUT(p: Palette) {
+  const bg = hex(p.bg);
+  const mid = hex(p.cone);
+  const hi = hex(p.coneMed);
+  for (let i = 0; i < LUT_N; i++) {
+    const v = i / (LUT_N - 1);
+    // Gamma above 1 keeps the thin tails thin and lets the spine be the
+    // only bright part; below 1 the whole cone sat near full brightness.
+    const a = Math.pow(v, 1.35);
+    const c = a <= 0.75 ? mix(bg, mid, a / 0.75) : mix(mid, hi, (a - 0.75) / 0.25);
+    LUT[i * 4] = c[0];
+    LUT[i * 4 + 1] = c[1];
+    LUT[i * 4 + 2] = c[2];
+    // Peak 0.42. The cloud is texture behind the bands, not the subject:
+    // the grid and the price axis have to stay readable through it.
+    LUT[i * 4 + 3] = Math.round(Math.min(1, a) * 132);
   }
-  return [170, 196, 248];
 }
+// Seed it so the first cloud has colours even if no theme event has fired.
+if (typeof document !== 'undefined') rebuildCloudLUT(readPalette());
+
+
 
 export interface HorizonOpts {
   symbol: string;

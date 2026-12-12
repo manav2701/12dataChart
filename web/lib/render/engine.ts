@@ -3,8 +3,10 @@ import { IndicatorSet, Spec } from '../indicators';
 import { Cloud, Forecast } from '../horizon';
 import {
   Anno, Cross, Geom, View, drawAnnos, drawCandles, drawFx, drawGrid,
-  clearMain, drawHorizon, drawOverlays, idxToX, xToIdx,
+  applyPalette, clearMain, drawHorizon, drawOverlays, idxToX, xToIdx,
 } from './layers';
+import { onTheme, readPalette } from '../theme';
+import { rebuildCloudLUT } from '../horizon';
 
 const PAD_R = 76;
 const PAD_B = 24;
@@ -53,6 +55,7 @@ export class ChartEngine {
   private raf = 0;
   private dpr = 1;
   private ro?: ResizeObserver;
+  private offTheme?: () => void;
 
   private frames = 0;
   private fpsAt = performance.now();
@@ -79,6 +82,19 @@ export class ChartEngine {
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
+
+    // Take the palette the stylesheet currently has, then follow it. The
+    // canvas cannot inherit a CSS variable the way a div can, so this is
+    // the join between the two halves of the theme.
+    applyPalette(readPalette());
+    this.offTheme = onTheme((pal) => {
+      applyPalette(pal);
+      rebuildCloudLUT(pal);
+      // Every layer holds baked colours, including the cached cloud bitmap.
+      this.cloud?.repaint();
+      this.dirtyBg = this.dirtyMain = this.dirtyFx = true;
+    });
+
     this.resize();
     this.bindInput();
     this.loop = this.loop.bind(this);
@@ -440,6 +456,7 @@ export class ChartEngine {
   destroy() {
     cancelAnimationFrame(this.raf);
     this.ro?.disconnect();
+    this.offTheme?.();
     for (const c of [this.bg, this.main, this.fx]) c.remove();
   }
 }

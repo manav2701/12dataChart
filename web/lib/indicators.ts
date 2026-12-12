@@ -42,7 +42,11 @@ export interface Line {
 }
 
 
-const COLORS = ['#6c8cff', '#ffb86b', '#b78cff', '#4fd1c5', '#f49ac1', '#9ad24f'];
+// Six hues that stay distinguishable without competing with the candles or
+// the forecast cone. Read from the theme, so the light palette can use
+// darker versions of the same six rather than a second hardcoded list.
+import { THEME } from './render/layers';
+const COLORS = () => THEME.inds;
 
 /** `ema20`, `rsi14`, `bb20_2`, `macd12_26_9`, `vwap` — same grammar as the API. */
 export function parseSpec(s: string): Spec | null {
@@ -120,7 +124,8 @@ export class IndicatorSet {
     this.lines = [];
     let ci = 0;
     for (const spec of this.specs) {
-      const color = COLORS[ci++ % COLORS.length];
+      const pool = COLORS();
+      const color = pool[ci++ % pool.length];
       this.build(spec, s, color);
     }
   }
@@ -178,8 +183,8 @@ export class IndicatorSet {
       case 'macd': {
         const [f, sl, sg] = spec.params;
         const m = this.line(`${spec.id}:m`, `MACD ${f}/${sl}/${sg}`, 'osc', color, n);
-        const sig = this.line(`${spec.id}:s`, '', 'osc', '#ffb86b', n);
-        const h = this.line(`${spec.id}:h`, '', 'osc', '#4a5162', n, { hist: true });
+        const sig = this.line(`${spec.id}:s`, '', 'osc', THEME.inds[1], n);
+        const h = this.line(`${spec.id}:h`, '', 'osc', THEME.future, n, { hist: true });
         macd(s.c, n, f, sl, sg, m.buf, sig.buf, h.buf, this.pool);
         break;
       }
