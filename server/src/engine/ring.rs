@@ -43,6 +43,16 @@ impl Ring {
         self.buf.iter().filter(|b| b.t >= from && b.t < to).copied().collect()
     }
 
+    /// The `n` bars ending just before `t`, oldest first. This is what a
+    /// chart asks for when the user scrolls off the left edge of what they
+    /// already have, so it must never return the bar AT `t`: that one is
+    /// already on screen and a duplicate makes the chart jump.
+    pub fn before(&self, t: i64, n: usize) -> Vec<Bar> {
+        let end = self.buf.partition_point(|b| b.t < t);
+        let start = end.saturating_sub(n);
+        self.buf.iter().skip(start).take(end - start).copied().collect()
+    }
+
     /// Bulk load at boot (oldest first). Keeps only the last `cap`.
     pub fn load(&mut self, bars: &[Bar]) {
         self.buf.clear();
@@ -50,5 +60,28 @@ impl Ring {
         for b in &bars[start..] {
             self.buf.push_back(*b);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bar(t: i64) -> Bar {
+        Bar { t, o: 1.0, h: 1.0, l: 1.0, c: 1.0, v: 0.0 }
+    }
+
+    #[test]
+    fn before_excludes_the_anchor_bar() {
+        let mut r = Ring::new(100);
+        for i in 0..10 {
+            r.push(bar(i * 1000));
+        }
+        // The bar AT 5000 is already on the chart. Handing it back again is
+        // what makes a paging chart stutter, so `before` is exclusive.
+        assert_eq!(r.before(5000, 3).iter().map(|b| b.t).collect::<Vec<_>>(), vec![2000, 3000, 4000]);
+        assert!(r.before(0, 5).is_empty(), "nothing is older than the first bar");
+        assert_eq!(r.before(100_000, 4).len(), 4, "a t past the end pages from the newest");
+        assert_eq!(r.before(3000, 99).len(), 3, "asking for more than exists returns what exists");
     }
 }

@@ -20,6 +20,10 @@ pub struct ChartQuery {
     /// Comma-separated, e.g. `ema20,ema50,rsi14,vwap`.
     #[serde(default)]
     pub indicators: Option<String>,
+    /// Unix ms. Only bars older than this, for scrolling back through
+    /// history. Absent means the newest bars.
+    #[serde(default)]
+    pub before: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -118,7 +122,11 @@ pub async fn chart(
     // VWAP anchors to the wrong place entirely.
     let warmup = specs.iter().map(|s| s.warmup(tf)).max().unwrap_or(0);
     let fetch = limit + warmup;
-    let all = hub.tail(id, tf, fetch);
+    // Paging back needs the window to END at `before`, not at the live edge.
+    let all = match q.before {
+        Some(t) => hub.before(id, tf, t, fetch),
+        None => hub.tail(id, tf, fetch),
+    };
     let cut = all.len().saturating_sub(limit);
 
     let indicators: Vec<_> = specs

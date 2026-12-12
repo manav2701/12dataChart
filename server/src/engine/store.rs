@@ -99,6 +99,12 @@ impl Hub {
         self.stores[sym as usize].read().agg.ring(tf).tail(n)
     }
 
+    /// Page back: the `n` bars before `t`. Empty when we hold nothing older,
+    /// which is how the chart learns to stop asking.
+    pub fn before(&self, sym: u16, tf: Tf, t: i64, n: usize) -> Vec<Bar> {
+        self.stores[sym as usize].read().agg.ring(tf).before(t, n)
+    }
+
     pub fn last_price(&self, sym: u16) -> f64 {
         self.stores[sym as usize].read().agg.last_price
     }
