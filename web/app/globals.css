@@ -298,3 +298,24 @@ button.wide { width: 100%; margin-top: 8px; font-size: 11px; }
   cursor: pointer;
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5);
 }
+
+/* ---- perf panel -------------------------------------------------------- */
+
+table.lat { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 4px; }
+table.lat th {
+  text-align: right;
+  font-weight: 500;
+  font-size: 9px;
+  letter-spacing: 0.6px;
+  color: #566070;
+  padding: 0 0 4px 8px;
+}
+table.lat th:first-child { text-align: left; }
+table.lat td { padding: 3px 0 3px 8px; border-top: 1px solid #171c27; }
+table.lat td:first-child { padding-left: 0; color: var(--dim); }
+table.lat td.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.lat td.dim { color: #566070; }
+table.lat tr:hover td { color: var(--text); }
+
+.spk { padding: 6px 8px; font-size: 12px; line-height: 1; }
+.spk[data-on='true'] { border-color: var(--accent); background: #1b2030; }

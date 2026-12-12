@@ -77,11 +77,31 @@ pub struct ChatReply {
     /// than a hidden implementation detail.
     pub source: &'static str,
     pub tools_used: Vec<String>,
+    /// Microseconds. A keyword match finishes in tens of them, and
+    /// rounding that to "0ms" threw away the most interesting number on
+    /// the panel.
+    pub us: u64,
     pub ms: u64,
 }
 
-fn reply(r: ChatReply) -> axum::response::Response {
+fn done(hub: &Hub, t0: Instant, mut r: ChatReply) -> axum::response::Response {
+    r.us = t0.elapsed().as_micros() as u64;
+    r.ms = r.us / 1000;
+    record(hub, &r);
     Json(r).into_response()
+}
+
+/// Record a finished turn, and which path answered it. The split between
+/// the two is the interesting number: it says how often the app needed a
+/// language model at all.
+fn record(hub: &Hub, r: &ChatReply) {
+    hub.metrics.chat.record(r.us);
+    let c = if r.source == "parser" {
+        &hub.metrics.chat_parser
+    } else {
+        &hub.metrics.chat_model
+    };
+    c.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub async fn chat(
@@ -117,34 +137,37 @@ pub async fn chat(
                 .and_then(|s| hub.id_of(&from_slug(s)))
                 .unwrap_or(id);
             let _ = hub.push_view(target, &cmd);
-            return reply(ChatReply {
+            return done(&hub, t0, ChatReply {
                 reply: i.reply,
                 commands: vec![cmd],
                 source: "parser",
                 tools_used: vec![],
-                ms: t0.elapsed().as_millis() as u64,
+                us: 0,
+                ms: 0,
             });
         }
     }
 
     // --- the model ------------------------------------------------------
     let Some(key) = cfg.llm_key.clone() else {
-        return reply(ChatReply {
+        return done(&hub, t0, ChatReply {
             reply: no_key_help(&hub),
             commands: vec![],
             source: "parser",
             tools_used: vec![],
-            ms: t0.elapsed().as_millis() as u64,
+            us: 0,
+            ms: 0,
         });
     };
 
     match run_model(&hub, &cfg, &key, &msg, &body.history, &sym_name, tf, spot).await {
-        Ok((text, commands, tools_used)) => reply(ChatReply {
+        Ok((text, commands, tools_used)) => done(&hub, t0, ChatReply {
             reply: text,
             commands,
             source: "model",
             tools_used,
-            ms: t0.elapsed().as_millis() as u64,
+            us: 0,
+            ms: 0,
         }),
         Err(e) => {
             tracing::warn!(error = %e, "chat model call failed");
@@ -155,20 +178,22 @@ pub async fn chat(
                 let mut cmd = i.cmd;
                 cmd.symbol.get_or_insert(sym_name.clone());
                 let _ = hub.push_view(id, &cmd);
-                return reply(ChatReply {
+                return done(&hub, t0, ChatReply {
                     reply: format!("{} (the model is unreachable, so that was keyword matching)", i.reply),
                     commands: vec![cmd],
                     source: "parser",
                     tools_used: vec![],
-                    ms: t0.elapsed().as_millis() as u64,
+                    us: 0,
+                ms: 0,
                 });
             }
-            reply(ChatReply {
+            done(&hub, t0, ChatReply {
                 reply: format!("I could not reach the language model ({e}), and I could not match that to a chart command on my own. Try naming an interval or an indicator."),
                 commands: vec![],
                 source: "parser",
                 tools_used: vec![],
-                ms: t0.elapsed().as_millis() as u64,
+                us: 0,
+                ms: 0,
             })
         }
     }

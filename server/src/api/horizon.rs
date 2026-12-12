@@ -273,7 +273,11 @@ pub async fn horizon(
     let rows = q.density.unwrap_or(0).min(512);
 
     let bars = hub.tail(id, tf, p.lookback + 2);
-    match hub.horizon[id as usize].forecast(&bars, tf, p, hub.horizon_seed(id), now_ms(), rows, None)
+    let t0 = std::time::Instant::now();
+    let computed = hub.horizon[id as usize]
+        .forecast(&bars, tf, p, hub.horizon_seed(id), now_ms(), rows, None);
+    hub.metrics.forecast.record_since(t0);
+    match computed
     {
         Some(f) => Json(body(&hub, id, &name, &f)).into_response(),
         None => no_history(&name, tf, bars.len()),
@@ -309,7 +313,8 @@ pub async fn condition(
     let rows = b.density.unwrap_or(0).min(512);
 
     let bars = hub.tail(id, tf, p.lookback + 2);
-    match hub.horizon[id as usize].forecast(
+    let t0 = std::time::Instant::now();
+    let computed = hub.horizon[id as usize].forecast(
         &bars,
         tf,
         p,
@@ -317,7 +322,9 @@ pub async fn condition(
         now_ms(),
         rows,
         Some(b.condition),
-    ) {
+    );
+    hub.metrics.forecast.record_since(t0);
+    match computed {
         Some(f) => Json(body(&hub, id, &name, &f)).into_response(),
         None => no_history(&name, tf, bars.len()),
     }

@@ -6,6 +6,7 @@ pub mod horizon_store;
 pub mod indicators;
 pub mod intent;
 pub mod levels;
+pub mod metrics;
 pub mod ring;
 pub mod state;
 pub mod view;

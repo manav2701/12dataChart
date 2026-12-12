@@ -10,6 +10,7 @@ import { AgentChannel, StateSummary } from '../lib/agentfeed';
 import { Anno } from '../lib/render/layers';
 import StatePanel from './StatePanel';
 import ChatPanel from './ChatPanel';
+import PerfPanel from './PerfPanel';
 import { ViewCmd, resolve } from '../lib/viewcmd';
 import HorizonPanel from './HorizonPanel';
 import { Forecast, fetchConditional, fetchForecast } from '../lib/horizon';
@@ -40,7 +41,7 @@ export default function Chart() {
    * buried Market State 800px below the fold, where nobody scrolled to find
    * it, so they take turns instead.
    */
-  const [tab, setTab] = useState<'chat' | 'horizon' | 'state'>('chat');
+  const [tab, setTab] = useState<'chat' | 'horizon' | 'state' | 'perf'>('chat');
   /** A line explaining a change the user did not make themselves. */
   const [toast, setToast] = useState<string | null>(null);
   const [hzOn, setHzOn] = useState(true);
@@ -319,6 +320,9 @@ export default function Chart() {
               <button data-on={tab === 'state'} onClick={() => setTab('state')}>
                 State
               </button>
+              <button data-on={tab === 'perf'} onClick={() => setTab('perf')} title="Latency, measured live">
+                Perf
+              </button>
             </div>
 
             {tab === 'chat' ? (
@@ -340,6 +344,8 @@ export default function Chart() {
                   </button>
                 )}
               </>
+            ) : tab === 'perf' ? (
+              <PerfPanel stats={stats} />
             ) : (
               <StatePanel
                 state={state}

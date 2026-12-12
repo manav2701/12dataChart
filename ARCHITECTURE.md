@@ -761,6 +761,74 @@ attached to every answer:
 A scenario too rare to resolve gets a probability and an explicit refusal to
 describe a distribution, rather than quantiles computed from two paths.
 
+### Phase 6a — Ask, and the view-command bus ✅ DONE
+
+Built Saturday night, ahead of the window, because the plan changed: the
+product now has a chat agent that drives the chart, by voice or text.
+
+**The bus.** A view command — symbol, interval, indicators, window,
+forecast, each field optional — broadcasts over the same channel as bar
+closes. The chat panel, Claude Desktop over MCP, and `curl` all send them
+and the browser cannot tell which. Verified all three end to end.
+
+**One tool registry.** `mcp::tools()` and `mcp::call()` are the definitions
+and the dispatcher; `api/chat.rs` translates them into OpenAI
+function-calling shape and adds nothing of its own. A tool cannot work in
+the chat panel and not over MCP, because there is only one of it. That is
+the "same surface for humans and agents" claim made structurally instead of
+asserted on a slide.
+
+**The model is the fallback.** `engine/intent.rs` matches every line first;
+a confident match answers in **44µs** with no network call. Only what it
+cannot account for reaches the language model. Written that way on purpose:
+a demo that depends on conference wifi is a demo that can fail in front of
+judges, and the panel shows which path answered rather than hiding it.
+
+Keyword matching is right for this input, not a shortcut. The register is
+speech transcribed from a noisy room in whatever English the speaker has —
+"brother can you put rsi on the 5 minute" — where word order carries almost
+no information, so the parser does not use any.
+
+**The confidence bug.** The first version divided matches by total words,
+so "show me the 5 minute chart with RSI" scored 0.50 and went to the model:
+*show, me, the, chart, with* were counted against a perfectly clear
+instruction. The denominator is now matched concepts plus unrecognised
+*content* words, with a filler list. Terse commands score 1.0; a long
+question with one keyword buried in it scores under 0.3.
+
+**Voice.** In through the browser's own recogniser, out through
+`speechSynthesis`. Free, no key, no round trip, and it stops speaking the
+moment the mic opens. Chrome and Edge only; the buttons do not render
+elsewhere.
+
+### Phase 6b — Measured, not claimed ✅ DONE
+
+`engine/metrics.rs`: a cut-down HDR histogram — exact below 16µs, four
+buckets per octave above it, one relaxed atomic add per observation.
+Precision matters because some of what is measured is 40µs, and an
+instrument that takes a lock or reads the clock twice would be measuring
+itself. The ~12% error bound is a test, not a comment.
+
+`/v1/metrics` serves it; the **Perf** tab reads it at 1Hz. `/v1/metrics/reset`
+exists because cumulative-since-boot is the wrong window for a demo, and
+being able to zero the counters and run a load test in front of someone is
+the difference between a measurement and an anecdote.
+
+**What it caught on the first run.** Tick→wire p50 was 72µs and p99 was
+**491,520µs**. Not noise: `backfill` took the horizon slot mutex once and
+held it across 120 simulations of 4,000 paths, while the ingest loop wanted
+that same mutex on every bar close. Every closing bar for the first forty
+seconds of the process queued behind calibration seeding. Simulating
+outside the lock and taking it only to record the result:
+
+| | before | after |
+| --- | --- | --- |
+| tick→wire p99 (boot window) | 491,520µs | 288µs |
+| tick→wire max | 653,214µs | 885µs |
+
+A 1,700× improvement on p99, found in the first five minutes of having the
+numbers, in code that had passed every test and looked correct.
+
 ### Phase 6 — Official window: adapt, Echo, Swarm
 **Sun 12:12 → 16:30 — the clock they're actually counting**
 

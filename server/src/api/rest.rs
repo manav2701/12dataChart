@@ -31,6 +31,21 @@ pub struct StateQuery {
     pub lookback: Option<usize>,
 }
 
+/// Latency and throughput from the running process.
+///
+/// Served as part of the API rather than hidden behind a flag: the claim
+/// this project makes is about speed, and a claim about speed should be
+/// checkable by whoever is reading it, including an agent.
+pub async fn metrics(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
+    Json(hub.metrics.snapshot())
+}
+
+/// Zero the counters and start measuring from now.
+pub async fn metrics_reset(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
+    hub.metrics.reset();
+    Json(json!({ "ok": true, "note": "counters cleared; measuring from now" }))
+}
+
 fn not_found(name: &str, hub: &Hub) -> axum::response::Response {
     (
         StatusCode::NOT_FOUND,

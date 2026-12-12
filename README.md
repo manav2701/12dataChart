@@ -59,6 +59,27 @@ curl -X POST localhost:8080/v1/view/BTC-USD -H 'content-type: application/json' 
 
 and the browser follows, live.
 
+### Measured, not claimed
+
+Every path worth timing records into a histogram in the process, and the
+**Perf** tab reads it live. Steady state on one laptop core, release build,
+4 symbols and 7 timeframes:
+
+| | p50 | p99 |
+| --- | --- | --- |
+| Feed tick → frame on the wire | 72µs | 176µs |
+| Aggregating one tick into 7 timeframes | 2µs | 11µs |
+| Chat turn (keyword path) | 44µs | 72µs |
+| Market state: indicators, levels, narrative | 72µs | 1.7ms |
+| Forecast: 4,000 paths, bands, density grid | 7.7ms | 18ms |
+| Frame render, 100,000 bars loaded | 1.4ms | — |
+
+The instrumentation earned itself back immediately: it showed tick→wire p99
+at **491ms** for the first forty seconds of every process. `backfill` held
+the horizon slot mutex across 120 simulations while the ingest loop wanted
+the same mutex on every bar close. Taking the lock per anchor instead of
+around the loop took that p99 to **288µs**.
+
 ## Endpoints
 
 | | |
@@ -78,6 +99,8 @@ and the browser follows, live.
 | `POST /v1/annotations` | draw on the chart the human is watching |
 | `GET`/`DELETE /v1/annotations/{slug}` | list, or clear |
 | `DELETE /v1/annotations/{slug}/{id}` | retract one |
+| `GET /v1/metrics` | latency percentiles and throughput, measured in the running process |
+| `POST /v1/metrics/reset` | zero the counters and measure from now |
 | `POST /mcp` | MCP over Streamable HTTP |
 | `GET /openapi.json`, `GET /llms.txt` | how an agent finds its way in |
 | `WS /ws` | binary stream; send `{"action":"subscribe","symbol":"BTC-USD","tf":"1min"}` |

@@ -241,7 +241,16 @@ impl HorizonSlot {
         // outcome, which is a precise-looking number built on one sample.
         let stride = (usable / anchors).max(h);
 
-        let mut st = self.0.lock();
+        // The lock is taken per anchor, not around the loop.
+        //
+        // It used to wrap the whole thing, and the latency histogram caught
+        // what that cost: tick-to-wire p99 was 491ms during the first forty
+        // seconds of a process against a steady-state 144us. The ingest
+        // loop calls `settle_horizon` on every bar close, which wants this
+        // same mutex, so every closing bar queued behind a backfill holding
+        // it across 120 simulations of 4,000 paths. Simulating outside the
+        // lock and taking it only to record leaves it held for microseconds
+        // at a time, and the boot stall disappears.
         let mut scratch = Ensemble::new(params);
         let mut n = 0;
         let mut k = first;
@@ -250,6 +259,7 @@ impl HorizonSlot {
                 let qs = scratch.quantiles(&[0.1, 0.5, 0.9], &[]);
                 let term = scratch.terminal_sorted(&[]);
                 let realised = &bars[k + h - 1];
+                let mut st = self.0.lock();
                 let c = &mut st.calib[tf.idx()][params.model.idx()];
                 c.record(realised.t, qs[0][h - 1], qs[2][h - 1], qs[1][h - 1], &term);
                 n += c.settle(realised.t, realised.c);

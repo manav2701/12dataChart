@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiBase } from '../lib/transport';
+import { setSpeaking, speak, stop as stopSpeaking, voiceAvailable, warmVoices } from '../lib/speak';
 import { ViewCmd } from '../lib/viewcmd';
 
 export interface Msg {
@@ -42,12 +43,23 @@ export default function ChatPanel({
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceErr, setVoiceErr] = useState<string | null>(null);
+  /**
+   * Speaking replies is off until asked for. A page that starts talking on
+   * its own is a page people close, and in a room full of demos it is
+   * actively rude.
+   */
+  const [speakOn, setSpeakOn] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const recog = useRef<any>(null);
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
   }, [msgs, busy]);
+
+  useEffect(() => {
+    warmVoices();
+    return () => stopSpeaking();
+  }, []);
 
   async function send(text: string) {
     const line = text.trim();
@@ -67,6 +79,7 @@ export default function ChatPanel({
         ...m,
         { role: 'assistant', content: j.reply, source: j.source, ms: j.ms, tools: j.tools_used },
       ]);
+      speak(j.reply);
       if (j.commands?.length) onCommands(j.commands, j.reply);
     } catch {
       setMsgs((m) => [
@@ -132,6 +145,9 @@ export default function ChatPanel({
       if (said) send(said);
     };
     setVoiceErr(null);
+    // Never talk over the person. If a previous answer is still being
+    // read out when they start speaking, it stops.
+    stopSpeaking();
     setListening(true);
     recog.current = r;
     r.start();
@@ -188,6 +204,22 @@ export default function ChatPanel({
           send(draft);
         }}
       >
+        {voiceAvailable() && (
+          <button
+            type="button"
+            className="spk"
+            data-on={speakOn}
+            onClick={() => {
+              const next = !speakOn;
+              setSpeakOn(next);
+              setSpeaking(next);
+            }}
+            title={speakOn ? 'Stop reading replies aloud' : 'Read replies aloud'}
+            aria-label={speakOn ? 'Stop reading replies aloud' : 'Read replies aloud'}
+          >
+            {speakOn ? '🔊' : '🔈'}
+          </button>
+        )}
         {hasVoice && (
           <button
             type="button"

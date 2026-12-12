@@ -4,6 +4,7 @@ use super::annotations::{AnnoStore, Annotation, Annotations, NewAnnotation};
 use super::horizon::Params;
 use super::view::ViewCmd;
 use super::horizon_store::HorizonSlot;
+use super::metrics::Metrics;
 use super::state::MarketState;
 use bytes::Bytes;
 use parking_lot::RwLock;
@@ -32,6 +33,9 @@ pub struct SymbolStore {
 
 /// The single source of truth. One process owns it; everything reads through it.
 pub struct Hub {
+    /// Latency and throughput, measured in this process. Lives on the Hub
+    /// because every path that is worth timing already has one.
+    pub metrics: Metrics,
     pub stores: Vec<RwLock<SymbolStore>>,
     pub index: HashMap<String, u16>,
     pub names: Vec<String>,
@@ -61,6 +65,7 @@ impl Hub {
         let (tx, _) = broadcast::channel(4096);
         let (tx_json, _) = broadcast::channel(1024);
         Arc::new(Hub {
+            metrics: Metrics::new(),
             anno: AnnoStore::new(Annotations::new(symbols.len())),
             horizon: (0..symbols.len()).map(|_| HorizonSlot::default()).collect(),
             stores,
@@ -113,8 +118,11 @@ impl Hub {
     /// the chart draws. `None` when there is not enough history yet to say
     /// anything honest.
     pub fn state(&self, sym: u16, tf: Tf, lookback: usize) -> Option<MarketState> {
+        let t0 = std::time::Instant::now();
         let bars = self.tail(sym, tf, lookback);
-        MarketState::compute(self.name_of(sym), tf, &bars)
+        let out = MarketState::compute(self.name_of(sym), tf, &bars);
+        self.metrics.state.record_since(t0);
+        out
     }
 
     /// Store an annotation and fan it out to every connected client.

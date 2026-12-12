@@ -13,6 +13,7 @@ use engine::store::JsonEv;
 use engine::Hub;
 use model::{Tf, Tick};
 use std::collections::HashMap;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tower_http::cors::CorsLayer;
@@ -96,7 +97,13 @@ async fn main() -> anyhow::Result<()> {
             "/v1/view/{slug}",
             axum::routing::post(api::chat::post_view),
         )
+        .route("/v1/metrics", get(api::rest::metrics))
+        .route("/v1/metrics/reset", axum::routing::post(api::rest::metrics_reset))
         .route("/ws", get(api::ws_human::handler))
+        .layer(axum::middleware::from_fn_with_state(
+            hub.clone(),
+            time_request,
+        ))
         .with_state(hub.clone())
         // The chat agent needs the config too (the API key and which model
         // to call), so it carries its own state and is merged in rather
@@ -172,12 +179,45 @@ fn rollup(hub: &Arc<Hub>, id: u16, m1: &[model::Bar]) {
     }
 }
 
+/// Time every API request.
+///
+/// Sits above the routes but below the static-file service, so the numbers
+/// on the dashboard are the API's own latency and are not diluted by
+/// serving JavaScript. Streaming endpoints are excluded for the opposite
+/// reason: an SSE connection held open for an hour is not a slow request,
+/// and letting one into the histogram would move p99 by four orders of
+/// magnitude and make the whole panel meaningless.
+async fn time_request(
+    axum::extract::State(hub): axum::extract::State<Arc<Hub>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path().to_string();
+    let long_lived = path.starts_with("/v1/stream")
+        || path.starts_with("/v1/events")
+        || path.starts_with("/ws");
+    let t0 = std::time::Instant::now();
+    let res = next.run(req).await;
+    if !long_lived {
+        hub.metrics.http.record_since(t0);
+        hub.metrics.http_requests.fetch_add(1, Relaxed);
+    }
+    res
+}
+
 /// The hot path: tick in, bars updated, frames out. Allocates nothing per tick
 /// beyond the frame that actually goes on the wire.
 async fn ingest_loop(hub: Arc<Hub>, mut rx: mpsc::Receiver<Tick>) {
     let mut scratch: Vec<Ev> = Vec::with_capacity(32);
     while let Some(tick) = rx.recv().await {
+        // One timestamp for the whole tick, read before any work and used
+        // for both measurements. Taking it twice would put the cost of
+        // reading the clock inside the thing being measured, which at
+        // these magnitudes is a material share of it.
+        let t0 = std::time::Instant::now();
         hub.ingest(&tick, &mut scratch);
+        hub.metrics.aggregate.record_since(t0);
+        hub.metrics.ticks.fetch_add(1, Relaxed);
 
         let bin = hub.tx.receiver_count() > 0;
         let js = hub.tx_json.receiver_count() > 0;
@@ -190,6 +230,7 @@ async fn ingest_loop(hub: Arc<Hub>, mut rx: mpsc::Receiver<Tick>) {
             // a comparison when nothing is due, which is almost always.
             if let Ev::BarClose { sym, tf, bar } = ev {
                 hub.settle_horizon(*sym, *tf, bar);
+                hub.metrics.bars_closed.fetch_add(1, Relaxed);
             }
             let seq = hub.next_seq();
             if bin {
@@ -200,6 +241,8 @@ async fn ingest_loop(hub: Arc<Hub>, mut rx: mpsc::Receiver<Tick>) {
                     Ev::BarClose { sym, tf, bar } =>
                         api::proto::bar(api::proto::MSG_BAR_CLOSE, *sym, tf.code(), seq, bar),
                 };
+                hub.metrics.ws_frames.fetch_add(1, Relaxed);
+                hub.metrics.ws_bytes.fetch_add(frame.len() as u64, Relaxed);
                 let _ = hub.tx.send(Arc::new(Bytes::from(frame)));
             }
             // Agents get JSON, and only bar-level events: a tick stream is of
@@ -210,6 +253,11 @@ async fn ingest_loop(hub: Arc<Hub>, mut rx: mpsc::Receiver<Tick>) {
                 }
             }
         }
+        // Everything this tick will cause has now been handed to the
+        // broadcast channel. Past this point the latency belongs to the
+        // kernel and the network, not to us, so this is the honest place
+        // to stop the clock.
+        hub.metrics.tick_to_wire.record_since(t0);
     }
     tracing::error!("ingest loop ended");
 }
