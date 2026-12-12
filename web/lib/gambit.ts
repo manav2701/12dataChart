@@ -76,6 +76,13 @@ export const CANDLE_SCHEMES: Record<
   },
 };
 
+/** A hex colour at an alpha, for the volume bars under the candles. */
+function fade(hex: string, a: number): string {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((d) => d + d).join('') : h, 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
 const FONT = {
   family:
     "ui-sans-serif, -apple-system, 'Segoe UI', Inter, system-ui, sans-serif",
@@ -103,8 +110,11 @@ export function gambitTheme(scheme: CandleScheme = 'classic') {
     lineColor: ROSE[100],
     areaTopColor: 'rgba(192,135,170,0.26)',
     areaBottomColor: 'rgba(192,135,170,0.01)',
-    volumeUp: 'rgba(38,169,108,0.32)',
-    volumeDown: 'rgba(229,72,77,0.32)',
+    // Volume follows the candles. Leaving it green and red while the
+    // candles went rose was the one place the single-hue idea visibly
+    // broke, and it looked like a bug rather than a choice.
+    volumeUp: fade(c.up, 0.32),
+    volumeDown: fade(c.down, 0.32),
     axisLine: 'rgba(122,82,105,0.22)',
     axisLabel: INK.dim,
     axisLabelBackground: ROSE[850],
