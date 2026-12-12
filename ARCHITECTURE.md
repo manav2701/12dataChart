@@ -453,6 +453,15 @@ Per tick you repaint only layer 3, which is a handful of shapes.
 
 Region: **`bom`** (Mumbai) — Fly has no Gulf region, and Mumbai is ~25–35ms from DIFC against ~110ms from Frankfurt. You are demoing in the room on venue wifi, so that difference is felt on every crosshair drag.
 
+**Build environment on this laptop.** Windows Application Control blocks cargo
+from executing build scripts — `proc-macro2`, `httparse` and friends all fail
+with os error 4551 — so there is no native Rust build here, in any directory.
+Docker Desktop's Linux engine would not start either. The working path is
+**WSL Ubuntu**, which already has cargo 1.97 and 22 cores: `./run.sh` inside
+WSL builds and runs everything, with `CARGO_TARGET_DIR` on the Linux
+filesystem so incremental builds take ~3s instead of crawling over 9p.
+Fly builds remotely, so none of this affects deployment.
+
 **Serve the frontend from the Rust binary.** `next build` with `output: 'export'`, copy `out/` into the image, serve with `tower_http::services::ServeDir`. One deploy, one origin — no CORS, no preflight on the WS upgrade, no Vercel-to-Fly hop, nothing to misconfigure at 19:00.
 
 ```dockerfile
@@ -496,7 +505,7 @@ primary_region = "sin"
 
 `fly secrets set TD_API_KEY=...`
 
-**Deploy in the first hour, with a hello-world.** Then redeploy at the end of every phase. The failure mode that loses hackathons is a first deploy attempted at 22:50.
+**Deploy in the first hour, with a hello-world.** Then redeploy at the end of every phase. The failure mode that loses hackathons is a first deploy attempted at 18:50.
 
 Keep `cloudflared tunnel --url http://localhost:8080` ready as a last-resort backup, but the rules say production, so production is the plan.
 
@@ -508,8 +517,8 @@ All times **your local (UTC+8)**. Dubai is −4h. Every phase ends with a deploy
 
 ---
 
-### Phase 1 — Foundation
-**Sat 12:30 → 15:00 (2.5h)**
+### Phase 1 — Foundation  ✅ DONE
+**Sat 08:30 → 09:10**
 
 Toolchain and a live URL. Nothing clever.
 
@@ -524,8 +533,8 @@ Toolchain and a live URL. Nothing clever.
 
 ---
 
-### Phase 2 — Data spine
-**Sat 15:00 → 19:00 (4h)**
+### Phase 2 — Data spine  ✅ DONE
+**Sat 09:10 → 11:30**
 
 The part everything else sits on. No UI yet.
 
@@ -541,8 +550,8 @@ The part everything else sits on. No UI yet.
 
 ---
 
-### Phase 3 — The renderer
-**Sat 19:00 → 23:30 (4.5h, break for food at 20:30)**
+### Phase 3 — The renderer  ✅ DONE
+**Sat 11:30 → 12:50**
 
 The longest phase and the one that decides whether you look fast.
 
@@ -556,12 +565,12 @@ The longest phase and the one that decides whether you look fast.
 **Done when:** 100,000 bars loaded, you can flick-scroll through all of them without a dropped frame, and the live candle updates in place. Check with the Performance tab, not vibes — you want frames under 16ms with GC pauses absent, not rare.
 **Trap:** the moment you pipe tick data through React state, you lose. Canvas refs and imperative draws only.
 
-**Then sleep.** 23:30 → 08:00. Non-negotiable. Phases 5 and 7 need judgement, and judgement is the first thing to go. People lose hackathons at 03:00 by building something they delete at 10:00.
+**Then sleep.** 22:00 → 08:00. Non-negotiable. Phases 5 and 7 need judgement, and judgement is the first thing to go. People lose hackathons at 03:00 by building something they delete at 10:00.
 
 ---
 
 ### Phase 4 — Indicators and the agent API
-**Sun 08:30 → 12:30 (4h)**
+**Sat 13:30 → 17:30 (4h)**
 
 - `engine/indicators/` — EMA, RSI, ATR, VWAP, Bollinger. Incremental, stepping on bar close only. Mirror them in TS for instant param changes.
 - `engine/levels.rs` — swing pivots → support/resistance with touch counts.
@@ -577,7 +586,7 @@ The longest phase and the one that decides whether you look fast.
 ---
 
 ### Phase 5 — Horizon
-**Sun 12:30 → 16:00 (3.5h)**
+**Sat 18:00 → 22:00 (4h), then sleep**
 
 Section 7, built in this order so each step is independently shippable:
 
@@ -593,9 +602,9 @@ Section 7, built in this order so each step is independently shippable:
 ---
 
 ### Phase 6 — Official window: adapt, Echo, Swarm
-**Sun 16:12 → 20:30 (4.3h) — the clock they're actually counting**
+**Sun 12:12 → 16:30 — the clock they're actually counting**
 
-**16:12–16:40: read the brief and the feed spec properly.** Do not skip this. If they've released a different feed, a required symbol set, or a specific deliverable, that reshapes everything — and because you built behind `TickSource`, adapting is an afternoon, not a rebuild. Write down explicitly what the task asks for that you don't yet have.
+**12:12–12:40: read the brief and the feed spec properly.** Do not skip this. If they've released a different feed, a required symbol set, or a specific deliverable, that reshapes everything — and because you built behind `TickSource`, adapting is an afternoon, not a rebuild. Write down explicitly what the task asks for that you don't yet have.
 
 Then:
 - `engine/signals.rs` — breakout, volatility squeeze, RSI divergence, volume spike, level reclaim. Each emits type, timeframe, confidence, `evidence[]`.
@@ -610,15 +619,15 @@ Then:
 ---
 
 ### Phase 7 — Harden, polish, rehearse
-**Sun 20:30 → 23:12 (2.7h)**
+**Sun 16:30 → 19:12**
 
-- **20:30–21:15 — failure modes.** Kill the upstream socket and watch it recover. Load with the server down. Load a symbol that doesn't exist. Open two browsers. Empty states, loading states, reconnect banner.
-- **21:15–21:45 — seed the calibration history.** Run replay at 500x across every symbol so the coverage counter shows 200+ scored forecasts, not 3.
-- **21:45–22:20 — visual polish.** One dark theme, one accent colour, one font. Consistent spacing. Favicon. Title tag. This is cheap and judges read it as competence.
-- **22:20–22:40 — final deploy.** Then stop writing code. Seriously.
-- **22:40–23:12 — rehearse the demo three times, out loud, on the production URL.** Time it. Cut whatever doesn't fit in five minutes.
+- **16:30–17:15 — failure modes.** Kill the upstream socket and watch it recover. Load with the server down. Load a symbol that doesn't exist. Open two browsers. Empty states, loading states, reconnect banner.
+- **17:15–17:45 — seed the calibration history.** Run replay at 500x across every symbol so the coverage counter shows 200+ scored forecasts, not 3.
+- **17:45–18:20 — visual polish.** One dark theme, one accent colour, one font. Consistent spacing. Favicon. Title tag. This is cheap and judges read it as competence.
+- **18:20–18:40 — final deploy.** Then stop writing code. Seriously.
+- **18:40–19:12 — rehearse the demo three times, out loud, on the production URL.** Time it. Cut whatever doesn't fit in five minutes.
 
-**Trap:** the urge to add one more thing at 22:50. The answer is no.
+**Trap:** the urge to add one more thing at 18:50. The answer is no.
 
 ---
 
