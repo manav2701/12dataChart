@@ -35,11 +35,46 @@ streams live ticks from `wss://ws.twelvedata.com/v1/quotes/price`.
 | | |
 |---|---|
 | `GET /health` | liveness |
-| `GET /v1/symbols` | symbol list with last price |
-| `GET /v1/chart/{slug}?interval=1min&limit=500` | candles as JSON |
+| `GET /v1/symbols` | symbols, last price, bars loaded per interval |
+| `GET /v1/chart/{slug}?interval=1min&limit=500&indicators=ema20,rsi14` | candles plus indicator series |
+| `GET /v1/chart/{slug}/state?interval=1h&lookback=500` | trend, volatility, momentum, regime, levels, narrative |
+| `GET /v1/chart/{slug}/levels` | support and resistance with touch counts |
+| `GET /v1/stream/{slug}?interval=1min&closes_only=true` | SSE: `hello`, `bar`, `close`, `annotation` |
+| `GET /v1/events` | SSE across every symbol: `close`, `annotation` |
+| `POST /v1/annotations` | draw on the chart the human is watching |
+| `GET`/`DELETE /v1/annotations/{slug}` | list, or clear |
+| `DELETE /v1/annotations/{slug}/{id}` | retract one |
+| `POST /mcp` | MCP over Streamable HTTP |
+| `GET /openapi.json`, `GET /llms.txt` | how an agent finds its way in |
 | `WS /ws` | binary stream; send `{"action":"subscribe","symbol":"BTC-USD","tf":"1min"}` |
 
 Slugs use `-` where symbols use `/`: `BTC/USD` is `BTC-USD`.
+
+Indicator names, shared by the API, the MCP tools and the chart's own
+toolbar: `ema<n>`, `sma<n>`, `rsi<n>`, `atr<n>`, `bb<n>_<k>`,
+`macd<f>_<s>_<g>`, `vwap`. Warmup values are `null`, and the arrays line up
+index-for-index with `candles`.
+
+## Agents
+
+```
+claude mcp add --transport http aether http://localhost:8080/mcp
+```
+
+Five tools: `list_symbols`, `get_state`, `get_chart`, `get_levels`,
+`annotate`. `get_state` answers "what is BTC doing?" in one call and returns
+a `narrative` field the model can quote. `annotate` draws on the chart the
+human is looking at — the mark appears within a frame, over SSE, with the
+agent's name on it.
+
+The server implements MCP by hand rather than through `rmcp`: it never
+initiates a message, so the entire transport it needs is JSON-RPC in, JSON-RPC
+out, which is about sixty lines and brings no version churn with it.
+
+Indicators are computed twice — once in Rust for the API, once in TypeScript
+for the chart. That is deliberate: the browser can change an EMA period with
+no round trip, and an agent still reads exactly the numbers that are drawn.
+Both implementations are tested against the same definitions.
 
 ## Wire format
 
@@ -58,10 +93,12 @@ Header is 8 bytes little-endian: `[u8 type][u8 tf][u16 sym][u32 seq]`.
 
 ```
 server/src/model      Bar, Tick, Tf
-server/src/engine     ring buffer, aggregator, hub
-server/src/feed       source trait, twelvedata ws, rest backfill, synthetic
-server/src/api        binary protocol, rest handlers, browser websocket
-web/lib               typed-array series, binary decoder, transport
+server/src/engine     ring buffer, aggregator, hub, indicators, levels,
+                      market state, agent annotations
+server/src/feed       source enum, twelvedata ws, rest backfill, synthetic
+server/src/api        binary protocol, rest, sse, mcp, browser websocket
+web/lib               typed-array series, binary decoder, transport,
+                      indicator mirror, agent SSE channel
 web/lib/render        rAF engine + canvas layers
 ```
 
@@ -86,6 +123,21 @@ socket means autoscaling would break both.
 
 ## Note on this machine
 
-Windows Application Control blocks cargo from executing build scripts, so the
-server is built in Docker rather than natively. `docker compose up --build` is
-the dev loop.
+Windows Application Control blocks cargo from executing build scripts — every
+proc-macro crate fails with os error 4551, in any directory — and Docker
+Desktop's Linux engine would not start. The dev loop is therefore WSL:
+
+```
+wsl -d Ubuntu
+cd /mnt/c/Users/manav/Desktop/randopm/charts
+./run.sh
+```
+
+`run.sh` builds the server with `CARGO_TARGET_DIR=$HOME/aether-target` (on the
+Linux filesystem, which makes incremental builds ~3s instead of ~40s), builds
+the static web export, and runs the binary.
+
+One trap worth remembering: `cargo test` builds the *test* binary, not
+`debug/aether`. After a fix, run `cargo build` and check the binary's mtime
+before restarting, or you will debug a change that is not in the running
+process.

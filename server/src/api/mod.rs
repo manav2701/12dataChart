@@ -1,3 +1,5 @@
+pub mod mcp;
 pub mod proto;
 pub mod rest;
+pub mod sse;
 pub mod ws_human;

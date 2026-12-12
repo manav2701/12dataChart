@@ -569,19 +569,58 @@ The longest phase and the one that decides whether you look fast.
 
 ---
 
-### Phase 4 — Indicators and the agent API
-**Sat 13:30 → 17:30 (4h)**
+### Phase 4 — Indicators and the agent API ✅ DONE
+**Sat 20:10 → 22:40**
 
-- `engine/indicators/` — EMA, RSI, ATR, VWAP, Bollinger. Incremental, stepping on bar close only. Mirror them in TS for instant param changes.
-- `engine/levels.rs` — swing pivots → support/resistance with touch counts.
-- `engine/state.rs` — trend direction/strength, vol percentile, regime.
-- `api/rest.rs` — `/v1/symbols`, `/v1/chart`, `/v1/chart/{sym}/state`.
-- `api/sse.rs` — `/v1/stream/{sym}`, `/v1/events`.
+Built, tested, running. 26 Rust unit tests pass.
+
+- `engine/indicators.rs` — EMA, SMA, RSI (Wilder), ATR (Wilder), Bollinger,
+  VWAP, MACD. Parsed from `ema20,rsi14,bb20_2,macd12_26_9,vwap`.
+- `engine/levels.rs` — fractal swing pivots, clustered with an ATR-scaled
+  tolerance, scored on touches, recency and directional purity.
+- `engine/state.rs` — trend direction and strength, volatility with its
+  percentile and whether it is expanding, RSI, regime, change over
+  1h/4h/24h/7d, the window's range, nearest support and resistance, and a
+  one-sentence `narrative` assembled from exactly those fields.
+- `engine/annotations.rs` — the write path. Bounded ring per symbol,
+  validated shapes, fanned out to every browser.
+- `api/sse.rs` — `/v1/stream/{sym}` and `/v1/events`.
+- `api/mcp.rs` — `/mcp`, JSON-RPC over Streamable HTTP. Five tools:
+  `list_symbols`, `get_state`, `get_chart`, `get_levels`, `annotate`.
 - `/openapi.json` and `/llms.txt`.
-- `/mcp` over SSE with `rmcp`: `get_chart`, `get_state`, `annotate`.
+- `web/lib/indicators.ts` — the browser mirror, into reused typed arrays.
+- Chart: indicator toolbar, stacked oscillator panes, Bollinger fill, agent
+  marks with hover text, and a market-state rail that renders the same object
+  the API serves.
 
-**Done when:** you point Claude at `https://aether.fly.dev/mcp`, ask "what's BTC doing?", and get a correct answer with evidence.
-**Trap:** don't hand-write OpenAPI. Derive it, or write the ten lines you need and move on — this is a 20-minute job that will eat two hours if you let it.
+**Done when:** met. An MCP client calling `get_state` on BTC gets the trend,
+the volatility percentile, the levels with touch counts, and a quotable
+sentence; calling `annotate` puts a mark on the running chart within a frame.
+
+**Three decisions that departed from the plan above, and why:**
+
+1. *Indicators are batch, not incremental.* The longest slice we ever serve
+   is 5,000 bars and every indicator is one linear pass, so a full recompute
+   is tens of microseconds — far below the JSON serialisation around it.
+   Incremental state would have bought nothing and added a second place for a
+   warmup bug to hide.
+2. *MCP is hand-rolled, not `rmcp`.* The server never initiates a message, so
+   the entire transport it needs is JSON-RPC in, JSON-RPC out: about sixty
+   lines. The protocol is stable; the crates are still churning their API.
+3. *Annotations were added, and are not in the plan above.* They are the
+   cheapest way to make the agent story visible rather than described: an
+   agent's conclusion lands on the human's screen, with its name on it. This
+   is the Agent Swarm Annotations idea, reduced to what one evening buys.
+
+**The bug worth remembering.** Diffing the Rust and TypeScript implementations
+against each other at the same bar showed nine series agreeing to float noise
+and VWAP out by 1.8%. VWAP is cumulative from the start of the UTC day; the
+API was computing it over a 300-bar warmup slice, so it anchored to the start
+of that slice instead and quietly returned a different quantity from the one
+on the chart. Fixed with a per-indicator `warmup(tf)` — VWAP asks for a whole
+day — and a regression test. Two implementations is normally a smell; here it
+is the thing that caught it, because the promise of this product is that the
+agent and the human read the same numbers.
 
 ---
 

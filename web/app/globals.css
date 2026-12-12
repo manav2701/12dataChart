@@ -37,3 +37,92 @@ button, select {
 
 button:hover, select:hover { border-color: #2b3040; }
 button[data-on="true"] { background: #1b2030; border-color: var(--accent); color: #fff; }
+
+/* ---- market state rail -------------------------------------------------
+   Fixed width, its own scroll. The chart keeps every pixel it had minus
+   this, because the renderer is told the size by a ResizeObserver rather
+   than assuming the window. */
+
+.rail {
+  width: 320px;
+  flex: 0 0 320px;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+  padding: 10px 12px 18px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+
+.rail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  color: var(--dim);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rail-head code {
+  font-size: 10px;
+  color: #566070;
+  letter-spacing: 0;
+}
+
+.rail-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  color: var(--dim);
+  margin: 16px 0 7px;
+}
+
+.rail-sub button { padding: 2px 7px; font-size: 10px; }
+
+.narrative {
+  margin: 10px 0 2px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.muted { color: var(--dim); line-height: 1.5; margin: 4px 0 0; }
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: #0d0f14;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.cell span { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.6px; }
+.cell strong { font-size: 13px; font-weight: 600; }
+
+.levels { width: 100%; border-collapse: collapse; font-size: 11px; }
+.levels td { padding: 3px 4px; }
+.levels td:first-child { width: 12px; font-weight: 700; }
+.levels .num { text-align: right; font-variant-numeric: tabular-nums; }
+.levels .bar { width: 44px; }
+.levels .bar i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+footer a { color: var(--dim); text-decoration: none; }
+footer a:hover { color: var(--accent); }
+footer button { padding: 2px 8px; font-size: 10px; }

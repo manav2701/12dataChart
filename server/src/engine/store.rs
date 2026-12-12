@@ -1,10 +1,25 @@
 use crate::model::{Bar, Tf, Tick};
 use super::aggregator::{Aggregator, Ev};
+use super::annotations::{AnnoStore, Annotation, Annotations, NewAnnotation};
+use super::state::MarketState;
 use bytes::Bytes;
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::broadcast;
+
+/// One already-serialised event, addressed. Keeping the body as a String and
+/// the routing keys as integers means a subscriber filters on two integer
+/// comparisons instead of parsing JSON it is about to discard, and the body is
+/// serialised once for every reader rather than once per reader.
+pub struct JsonEv {
+    pub sym: u16,
+    /// `None` means "not tied to a timeframe", which is how annotations and
+    /// service events reach every subscriber whatever interval they chose.
+    pub tf: Option<u8>,
+    pub kind: &'static str,
+    pub body: String,
+}
 
 pub struct SymbolStore {
     pub id: u16,
@@ -19,8 +34,10 @@ pub struct Hub {
     pub names: Vec<String>,
     /// Binary frames for browser clients.
     pub tx: broadcast::Sender<Arc<Bytes>>,
-    /// JSON frames for agent clients.
-    pub tx_json: broadcast::Sender<Arc<String>>,
+    /// JSON frames for agent clients and for annotation fan-out.
+    pub tx_json: broadcast::Sender<Arc<JsonEv>>,
+    /// Agent-written annotations, bounded per symbol.
+    pub anno: AnnoStore,
     seq: std::sync::atomic::AtomicU32,
 }
 
@@ -39,6 +56,7 @@ impl Hub {
         let (tx, _) = broadcast::channel(4096);
         let (tx_json, _) = broadcast::channel(1024);
         Arc::new(Hub {
+            anno: AnnoStore::new(Annotations::new(symbols.len())),
             stores,
             index,
             names: symbols.to_vec(),
@@ -80,4 +98,39 @@ impl Hub {
         let mut s = self.stores[t.sym as usize].write();
         s.agg.on_tick(t, scratch);
     }
+
+    pub fn name_of(&self, sym: u16) -> &str {
+        &self.names[sym as usize]
+    }
+
+    /// Everything an agent needs about one symbol, derived from the same bars
+    /// the chart draws. `None` when there is not enough history yet to say
+    /// anything honest.
+    pub fn state(&self, sym: u16, tf: Tf, lookback: usize) -> Option<MarketState> {
+        let bars = self.tail(sym, tf, lookback);
+        MarketState::compute(self.name_of(sym), tf, &bars)
+    }
+
+    /// Store an annotation and fan it out to every connected client.
+    pub fn annotate(&self, sym: u16, n: NewAnnotation) -> Result<Annotation, &'static str> {
+        let a = self.anno.write().add(sym, n, now_ms())?;
+        if let Ok(body) = serde_json::to_string(&a) {
+            let _ = self.tx_json.send(Arc::new(JsonEv {
+                sym,
+                tf: None,
+                kind: "annotation",
+                body,
+            }));
+        }
+        Ok(a)
+    }
+
+    pub fn annotations(&self, sym: u16) -> Vec<Annotation> {
+        self.anno.read().list(sym)
+    }
+}
+
+pub fn now_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }

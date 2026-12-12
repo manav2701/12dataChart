@@ -1,11 +1,14 @@
 import { Series } from '../series';
+import { IndicatorSet, Spec } from '../indicators';
 import {
-  Cross, Geom, View, drawCandles, drawFx, drawGrid, idxToX, xToIdx,
+  Anno, Cross, Geom, View, drawAnnos, drawCandles, drawFx, drawGrid,
+  drawOverlays, idxToX, xToIdx,
 } from './layers';
 
 const PAD_R = 76;
 const PAD_B = 24;
 const VOL_FRAC = 0.16;
+const OSC_FRAC = 0.2;
 
 export interface Stats {
   fps: number;
@@ -26,7 +29,14 @@ export class ChartEngine {
   private mainc: CanvasRenderingContext2D;
   private fxc: CanvasRenderingContext2D;
 
-  private g: Geom = { w: 0, h: 0, padR: PAD_R, padB: PAD_B, plotW: 0, plotH: 0, volH: 0 };
+  private g: Geom = {
+    w: 0, h: 0, padR: PAD_R, padB: PAD_B, plotW: 0, plotH: 0, volH: 0, oscH: 0,
+  };
+
+  /** Indicators, computed here and nowhere else. */
+  readonly inds = new IndicatorSet();
+  /** What agents have drawn. Small; redrawn with the crosshair. */
+  private annos: Anno[] = [];
   private v: View = { i0: 0, span: 240, pMin: 0, pMax: 1 };
   private cross: Cross = { x: 0, y: 0, on: false };
 
@@ -81,6 +91,32 @@ export class ChartEngine {
     this.resetView();
   }
 
+  /** Changing the indicator set can change the layout, so re-measure. */
+  setIndicators(specs: Spec[]) {
+    this.inds.set(specs);
+    this.inds.recompute(this.series, true);
+    this.layout();
+    this.invalidate(true);
+  }
+
+  setAnnos(list: Anno[]) {
+    this.annos = list;
+    this.dirtyFx = true;
+  }
+
+  addAnno(a: Anno) {
+    // Replace rather than append when an id repeats, so a redelivered event
+    // after a reconnect does not draw the same mark twice.
+    const i = this.annos.findIndex((x) => x.id === a.id);
+    if (i >= 0) this.annos[i] = a;
+    else this.annos = [...this.annos, a];
+    this.dirtyFx = true;
+  }
+
+  get annoCount() {
+    return this.annos.length;
+  }
+
   /** Snap back to the right edge showing the most recent `span` bars. */
   resetView() {
     this.v.span = Math.min(Math.max(60, this.series.len), 240);
@@ -116,11 +152,20 @@ export class ChartEngine {
     }
     this.g.w = w;
     this.g.h = h;
-    this.g.plotW = w - PAD_R;
-    const inner = h - PAD_B;
-    this.g.volH = Math.round(inner * VOL_FRAC);
-    this.g.plotH = inner - this.g.volH;
+    this.layout();
     this.invalidate(true);
+  }
+
+  /** Split the height between price, volume and the oscillator pane. */
+  private layout() {
+    this.g.plotW = this.g.w - PAD_R;
+    const inner = this.g.h - PAD_B;
+    this.g.volH = Math.round(inner * VOL_FRAC);
+    // One band per oscillator, but never more than 42% of the chart: the
+    // price pane is the thing people came to look at.
+    const panes = this.inds.oscPanes().length;
+    this.g.oscH = Math.round(inner * Math.min(panes * OSC_FRAC, 0.42));
+    this.g.plotH = inner - this.g.volH - this.g.oscH;
   }
 
   private bindInput() {
@@ -199,6 +244,19 @@ export class ChartEngine {
       if (s.l[i] < lo) lo = s.l[i];
       if (s.h[i] > hi) hi = s.h[i];
     }
+    // Price-pane indicators are part of the price scale: an EMA or a VWAP
+    // that is off screen is worse than slightly compressed candles, because
+    // the user cannot tell whether it is missing or just elsewhere.
+    const step = Math.max(1, Math.floor((last - first + 1) / 400));
+    for (const l of this.inds.lines) {
+      if (l.pane !== 'price') continue;
+      for (let i = first; i <= last; i += step) {
+        const y = l.buf[i];
+        if (!isFinite(y)) continue;
+        if (y < lo) lo = y;
+        if (y > hi) hi = y;
+      }
+    }
     if (!isFinite(lo) || !isFinite(hi)) return;
     const pad = (hi - lo) * 0.08 || hi * 0.001 || 1;
     const tMin = lo - pad;
@@ -226,9 +284,19 @@ export class ChartEngine {
     }
 
     const t0 = performance.now();
+    // No-op unless the series grew or the set changed.
+    this.inds.recompute(s);
     if (this.dirtyBg) { drawGrid(this.bgc, this.g, this.v, s, this.tfMs); this.dirtyBg = false; }
-    if (this.dirtyMain) { drawCandles(this.mainc, this.g, this.v, s); this.dirtyMain = false; }
-    if (this.dirtyFx) { drawFx(this.fxc, this.g, this.v, s, this.cross, this.tfMs); this.dirtyFx = false; }
+    if (this.dirtyMain) {
+      drawCandles(this.mainc, this.g, this.v, s);
+      drawOverlays(this.mainc, this.g, this.v, s, this.inds.lines);
+      this.dirtyMain = false;
+    }
+    if (this.dirtyFx) {
+      drawFx(this.fxc, this.g, this.v, s, this.cross, this.tfMs);
+      drawAnnos(this.fxc, this.g, this.v, s, this.annos, this.cross);
+      this.dirtyFx = false;
+    }
     const dt = performance.now() - t0;
     if (dt > 0) this.lastDraw = this.lastDraw * 0.9 + dt * 0.1;
 

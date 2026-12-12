@@ -1,16 +1,83 @@
 /**
- * The agent half of the demo. Reads the same chart a human is looking at.
- * Phase 4 fills in /state and annotations; this is the shape it will take.
+ * The agent half of the demo, without an LLM in the loop.
+ *
+ * Reads the chart a human is looking at, forms a view from what it read, and
+ * draws that view back onto their screen. Every number it prints is one the
+ * human can see; nothing here is computed locally.
+ *
+ *   npx tsx agent-demo/demo.ts
+ *   AETHER=https://aether.fly.dev npx tsx agent-demo/demo.ts
  */
-const BASE = process.env.AETHER ?? 'http://localhost:8080';
+
+const BASE = (process.env.AETHER ?? 'http://localhost:8080').replace(/\/$/, '');
+const SYMBOL = process.env.SYMBOL ?? 'BTC-USD';
+
+const get = (p: string) => fetch(BASE + p).then((r) => {
+  if (!r.ok) throw new Error(`${p} -> HTTP ${r.status}`);
+  return r.json();
+});
 
 async function main() {
-  const symbols = await fetch(`${BASE}/v1/symbols`).then((r) => r.json());
-  console.log('symbols:', symbols.symbols.map((s: any) => s.symbol).join(', '));
+  const { symbols } = await get('/v1/symbols');
+  console.log('covering:', symbols.map((s: any) => `${s.symbol} @ ${s.price}`).join(' · '));
 
-  const chart = await fetch(`${BASE}/v1/chart/BTC-USD?interval=1min&limit=5`).then((r) => r.json());
-  console.log('meta:', chart.meta);
-  console.table(chart.candles);
+  // One call is enough to say what the market is doing.
+  const state = await get(`/v1/chart/${SYMBOL}/state?interval=1min&lookback=1000`);
+  console.log('\n' + state.narrative + '\n');
+
+  // The evidence behind it, which is the same evidence the chart draws.
+  const chart = await get(`/v1/chart/${SYMBOL}?interval=1min&limit=200&indicators=ema20,rsi14,atr14`);
+  for (const ind of chart.indicators) {
+    const last = [...ind.values].reverse().find((v: number | null) => v !== null);
+    console.log(`  ${ind.name.padEnd(12)} ${typeof last === 'number' ? last.toFixed(4) : 'warming up'}`);
+  }
+
+  // Now write back. An agent that can only read is a reader.
+  const bar = chart.candles[chart.candles.length - 1];
+  const support = state.levels.find((l: any) => l.kind === 'support');
+  if (support) {
+    const body = {
+      symbol: SYMBOL,
+      interval: '1min',
+      shape: 'level',
+      t: bar.t,
+      price: support.price,
+      text: `Support: ${support.touches} touches, strength ${support.strength.toFixed(2)}, ${Math.abs(support.distance_pct).toFixed(2)}% below spot.`,
+      author: 'demo-agent',
+      tone: 'bull',
+      confidence: support.strength,
+    };
+    const r = await fetch(`${BASE}/v1/annotations`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const j = await r.json();
+    console.log(r.ok ? `\ndrew annotation ${j.annotation.id} — look at the chart` : `\nrefused: ${j.error}`);
+  }
+
+  // And watch. Closes only: a tick stream is of no use to something that
+  // reasons once a bar.
+  console.log(`\nwatching ${SYMBOL} closes (ctrl-c to stop)`);
+  const res = await fetch(`${BASE}/v1/stream/${SYMBOL}?interval=1min&closes_only=true`);
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const parts = buf.split('\n\n');
+    buf = parts.pop() ?? '';
+    for (const p of parts) {
+      const ev = /^event: (.+)$/m.exec(p)?.[1];
+      const data = /^data: (.+)$/m.exec(p)?.[1];
+      if (!ev || !data || ev === 'hello') continue;
+      const d = JSON.parse(data);
+      if (ev === 'close') console.log(`  close ${new Date(d.t).toISOString()} ${d.c}`);
+      if (ev === 'annotation') console.log(`  ${d.author} drew: ${d.text}`);
+    }
+  }
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

@@ -9,6 +9,7 @@ use axum::Router;
 use bytes::Bytes;
 use config::{Config, FeedKind};
 use engine::aggregator::Ev;
+use engine::store::JsonEv;
 use engine::Hub;
 use model::{Tf, Tick};
 use std::collections::HashMap;
@@ -68,6 +69,25 @@ async fn main() -> anyhow::Result<()> {
         .route("/health", get(api::rest::health))
         .route("/v1/symbols", get(api::rest::symbols))
         .route("/v1/chart/{slug}", get(api::rest::chart))
+        .route("/v1/chart/{slug}/state", get(api::rest::chart_state))
+        .route("/v1/chart/{slug}/levels", get(api::rest::levels_only))
+        .route("/v1/stream/{slug}", get(api::sse::stream_symbol))
+        .route("/v1/events", get(api::sse::stream_events))
+        .route(
+            "/v1/annotations",
+            axum::routing::post(api::rest::post_annotation),
+        )
+        .route(
+            "/v1/annotations/{slug}",
+            get(api::rest::list_annotations).delete(api::rest::clear_annotations),
+        )
+        .route(
+            "/v1/annotations/{slug}/{id}",
+            axum::routing::delete(api::rest::delete_annotation),
+        )
+        .route("/openapi.json", get(api::rest::openapi))
+        .route("/llms.txt", get(api::rest::llms_txt))
+        .route("/mcp", axum::routing::post(api::mcp::handler))
         .route("/ws", get(api::ws_human::handler))
         .with_state(hub.clone())
         .fallback_service(serve)
@@ -142,20 +162,54 @@ async fn ingest_loop(hub: Arc<Hub>, mut rx: mpsc::Receiver<Tick>) {
     let mut scratch: Vec<Ev> = Vec::with_capacity(32);
     while let Some(tick) = rx.recv().await {
         hub.ingest(&tick, &mut scratch);
-        if hub.tx.receiver_count() == 0 {
+
+        let bin = hub.tx.receiver_count() > 0;
+        let js = hub.tx_json.receiver_count() > 0;
+        if !bin && !js {
             continue; // nobody watching: skip serialisation entirely
         }
+
         for ev in scratch.iter() {
             let seq = hub.next_seq();
-            let frame = match ev {
-                Ev::Tick { sym, ts, price } => api::proto::tick(*sym, seq, *ts, *price),
-                Ev::BarUpd { sym, tf, bar } =>
-                    api::proto::bar(api::proto::MSG_BAR_UPD, *sym, tf.code(), seq, bar),
-                Ev::BarClose { sym, tf, bar } =>
-                    api::proto::bar(api::proto::MSG_BAR_CLOSE, *sym, tf.code(), seq, bar),
-            };
-            let _ = hub.tx.send(Arc::new(Bytes::from(frame)));
+            if bin {
+                let frame = match ev {
+                    Ev::Tick { sym, ts, price } => api::proto::tick(*sym, seq, *ts, *price),
+                    Ev::BarUpd { sym, tf, bar } =>
+                        api::proto::bar(api::proto::MSG_BAR_UPD, *sym, tf.code(), seq, bar),
+                    Ev::BarClose { sym, tf, bar } =>
+                        api::proto::bar(api::proto::MSG_BAR_CLOSE, *sym, tf.code(), seq, bar),
+                };
+                let _ = hub.tx.send(Arc::new(Bytes::from(frame)));
+            }
+            // Agents get JSON, and only bar-level events: a tick stream is of
+            // no use to something that reasons once a bar.
+            if js {
+                if let Some(e) = json_event(ev) {
+                    let _ = hub.tx_json.send(Arc::new(e));
+                }
+            }
         }
     }
     tracing::error!("ingest loop ended");
+}
+
+/// Serialise one aggregator event for the agent channel. Hand-rolled rather
+/// than via serde_json::json!: it is six numbers in a fixed shape on a path
+/// that runs several times a second, and this avoids building a Value tree
+/// only to flatten it again.
+fn json_event(ev: &Ev) -> Option<JsonEv> {
+    let (sym, tf, bar, kind) = match ev {
+        Ev::Tick { .. } => return None,
+        Ev::BarUpd { sym, tf, bar } => (*sym, *tf, bar, "bar"),
+        Ev::BarClose { sym, tf, bar } => (*sym, *tf, bar, "close"),
+    };
+    Some(JsonEv {
+        sym,
+        tf: Some(tf.code()),
+        kind,
+        body: format!(
+            r#"{{"interval":"{}","t":{},"o":{},"h":{},"l":{},"c":{},"v":{}}}"#,
+            tf.label(), bar.t, bar.o, bar.h, bar.l, bar.c, bar.v
+        ),
+    })
 }

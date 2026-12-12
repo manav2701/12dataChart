@@ -1,4 +1,5 @@
 import { Series } from '../series';
+import { Line } from '../indicators';
 
 export interface Theme {
   bg: string; grid: string; text: string; dim: string;
@@ -23,6 +24,18 @@ export interface Geom {
   padR: number; padB: number;
   plotW: number; plotH: number;
   volH: number;
+  /** Oscillator pane height; 0 when no oscillator is on. */
+  oscH: number;
+}
+
+/** Y of the bottom of the last pane: everything above the time axis. */
+export function bottomY(g: Geom) {
+  return g.plotH + g.volH + g.oscH;
+}
+
+/** Top of the oscillator pane. */
+export function oscTop(g: Geom) {
+  return g.plotH + g.volH;
 }
 
 export interface View {
@@ -92,8 +105,8 @@ export function drawGrid(
     if (i < 0 || i >= s.len) continue;
     const x = Math.round(idxToX(i, g, v)) + 0.5;
     ctx.moveTo(x, 0);
-    ctx.lineTo(x, g.plotH + g.volH);
-    ctx.fillText(fmtTime(s.t[i], spanMs), x, g.plotH + g.volH + 7);
+    ctx.lineTo(x, bottomY(g));
+    ctx.fillText(fmtTime(s.t[i], spanMs), x, bottomY(g) + 7);
   }
   ctx.stroke();
 
@@ -101,8 +114,16 @@ export function drawGrid(
   ctx.beginPath();
   ctx.moveTo(g.plotW + 0.5, 0);
   ctx.lineTo(g.plotW + 0.5, g.h);
-  ctx.moveTo(0, g.plotH + g.volH + 0.5);
-  ctx.lineTo(g.w, g.plotH + g.volH + 0.5);
+  ctx.moveTo(0, bottomY(g) + 0.5);
+  ctx.lineTo(g.w, bottomY(g) + 0.5);
+  // Pane separators, so the oscillator reads as its own chart rather than as
+  // something floating over the volume.
+  ctx.moveTo(0, g.plotH + 0.5);
+  ctx.lineTo(g.plotW, g.plotH + 0.5);
+  if (g.oscH > 0) {
+    ctx.moveTo(0, oscTop(g) + 0.5);
+    ctx.lineTo(g.plotW, oscTop(g) + 0.5);
+  }
   ctx.stroke();
 }
 
@@ -299,7 +320,7 @@ export function drawFx(
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   ctx.moveTo(Math.round(cross.x) + 0.5, 0);
-  ctx.lineTo(Math.round(cross.x) + 0.5, g.plotH + g.volH);
+  ctx.lineTo(Math.round(cross.x) + 0.5, bottomY(g));
   ctx.moveTo(0, Math.round(cross.y) + 0.5);
   ctx.lineTo(g.plotW, Math.round(cross.y) + 0.5);
   ctx.stroke();
@@ -310,7 +331,7 @@ export function drawFx(
 
   const i = Math.round(xToIdx(cross.x, g, v));
   if (i >= 0 && i < s.len) {
-    label(ctx, cross.x, g.plotH + g.volH + 10, fmtTime(s.t[i], v.span * tfMs), '#2b3040', THEME.text, 'center');
+    label(ctx, cross.x, bottomY(g) + 10, fmtTime(s.t[i], v.span * tfMs), '#2b3040', THEME.text, 'center');
   }
 }
 
@@ -329,4 +350,371 @@ function label(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, rx + 5, ry + h / 2);
+}
+
+// ---------------------------------------------------------------------------
+// Indicator overlays
+// ---------------------------------------------------------------------------
+
+/**
+ * Indicator lines, drawn with the same pixel-column discipline as the
+ * candles: at 100,000 visible bars a naive polyline is 100,000 `lineTo`
+ * calls per repaint, which is the same stall the candles hit. Past one bar
+ * per pixel we keep one point per column, which is all the screen can show.
+ *
+ * NaN is "no value here" — the pen lifts rather than drawing a line to zero.
+ */
+export function drawOverlays(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series, lines: Line[],
+) {
+  if (!lines.length || s.len === 0) return;
+  const first = Math.max(0, Math.floor(v.i0));
+  const last = Math.min(s.len - 1, Math.ceil(v.i0 + v.span));
+  if (last < first) return;
+
+  const price = lines.filter((l) => l.pane === 'price');
+  const osc = lines.filter((l) => l.pane === 'osc');
+
+  // --- price pane -------------------------------------------------------
+  // Bollinger fill first, so the lines sit on top of it.
+  for (const l of price) {
+    if (!l.fillTo) continue;
+    const other = price.find((o) => o.id === l.fillTo);
+    if (!other) continue;
+    fillBetween(ctx, g, v, l, other, first, last, (p) => priceToY(p, g, v));
+  }
+  for (const l of price) {
+    strokeLine(ctx, g, v, l, first, last, (p) => priceToY(p, g, v), l.color);
+  }
+
+  // --- oscillator panes -------------------------------------------------
+  // One band per indicator, stacked. Each scales to itself.
+  if (!osc.length || g.oscH <= 0) return;
+  const keys: string[] = [];
+  for (const l of osc) if (!keys.includes(l.paneKey)) keys.push(l.paneKey);
+  const bandH = g.oscH / keys.length;
+
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  keys.forEach((key, bi) => {
+    const band = osc.filter((l) => l.paneKey === key);
+    const top = oscTop(g) + bi * bandH;
+    const bot = top + bandH;
+
+    // RSI gets a fixed 0-100 so its 30/70 guides mean what they always mean.
+    // Everything else is scaled to the visible slice, because an ATR in
+    // dollars has no canonical range.
+    const isRsi = key.startsWith('rsi');
+    let lo = Infinity;
+    let hi = -Infinity;
+    if (isRsi) { lo = 0; hi = 100; }
+    else {
+      // Sample rather than scan: at 100,000 visible bars an exhaustive
+      // min/max per line per repaint was the single most expensive thing in
+      // this function, and the pane is a thousand pixels wide.
+      const sstep = Math.max(1, Math.floor((last - first + 1) / 1500));
+      for (const l of band) {
+        for (let i = first; i <= last; i += sstep) {
+          const y = l.buf[i];
+          if (!isFinite(y)) continue;
+          if (y < lo) lo = y;
+          if (y > hi) hi = y;
+        }
+      }
+      if (!isFinite(lo) || hi - lo < 1e-12) { lo = -1; hi = 1; }
+      const pad = (hi - lo) * 0.12;
+      lo -= pad; hi += pad;
+    }
+    const oy = (val: number) => bot - ((val - lo) / (hi - lo)) * bandH;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, g.plotW, bandH);
+    ctx.clip();
+
+    ctx.strokeStyle = THEME.grid;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const gl of isRsi ? [30, 70] : lo < 0 && hi > 0 ? [0] : []) {
+      const y = Math.round(oy(gl)) + 0.5;
+      ctx.moveTo(0, y);
+      ctx.lineTo(g.plotW, y);
+    }
+    ctx.stroke();
+
+    for (const l of band) {
+      if (l.hist) histogram(ctx, g, v, l, first, last, oy, oy(Math.max(lo, Math.min(hi, 0))));
+      else strokeLine(ctx, g, v, l, first, last, oy, l.color);
+    }
+    ctx.restore();
+
+    // Band separator and scale, in the axis gutter.
+    if (bi > 0) {
+      ctx.strokeStyle = THEME.grid;
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(top) + 0.5);
+      ctx.lineTo(g.plotW, Math.round(top) + 0.5);
+      ctx.stroke();
+    }
+    ctx.fillStyle = THEME.dim;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fmtPrice(hi, (hi - lo) / 100), g.plotW + 8, top + 7);
+    ctx.fillText(fmtPrice(lo, (hi - lo) / 100), g.plotW + 8, bot - 7);
+
+    // Which indicator this band is, drawn inside it rather than in a legend
+    // somewhere else on the page.
+    const name = band.find((l) => l.label)?.label ?? key.toUpperCase();
+    ctx.fillStyle = band[0]?.color ?? THEME.dim;
+    ctx.fillText(name, 6, top + 9);
+  });
+}
+
+/** Shared by both panes: one point per bar, or one per pixel column. */
+function strokeLine(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View, l: Line,
+  first: number, last: number, toY: (val: number) => number, color: string,
+) {
+  const step = Math.max(1, Math.floor((last - first + 1) / Math.max(1, g.plotW)));
+  ctx.beginPath();
+  let pen = false;
+  for (let i = first; i <= last; i += step) {
+    const val = l.buf[i];
+    if (!isFinite(val)) { pen = false; continue; }
+    const x = idxToX(i, g, v);
+    const y = toY(val);
+    if (pen) ctx.lineTo(x, y);
+    else { ctx.moveTo(x, y); pen = true; }
+  }
+  // Always finish on the newest bar, so the line reaches the right edge even
+  // when `step` skipped over it.
+  const endVal = l.buf[last];
+  if (pen && isFinite(endVal)) ctx.lineTo(idxToX(last, g, v), toY(endVal));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.lineWidth = 1;
+}
+
+function fillBetween(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View, a: Line, b: Line,
+  first: number, last: number, toY: (val: number) => number,
+) {
+  const step = Math.max(1, Math.floor((last - first + 1) / Math.max(1, g.plotW)));
+  ctx.beginPath();
+  let started = false;
+  for (let i = first; i <= last; i += step) {
+    if (!isFinite(a.buf[i]) || !isFinite(b.buf[i])) continue;
+    const x = idxToX(i, g, v);
+    if (started) ctx.lineTo(x, toY(a.buf[i]));
+    else { ctx.moveTo(x, toY(a.buf[i])); started = true; }
+  }
+  if (!started) return;
+  for (let i = last; i >= first; i -= step) {
+    if (!isFinite(b.buf[i])) continue;
+    ctx.lineTo(idxToX(i, g, v), toY(b.buf[i]));
+  }
+  ctx.closePath();
+  ctx.fillStyle = a.color;
+  ctx.globalAlpha = 0.07;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function histogram(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View, l: Line,
+  first: number, last: number, toY: (val: number) => number, zeroY: number,
+) {
+  const bw = g.plotW / v.span;
+  const w = Math.max(1, Math.min(bw * 0.7, 10));
+  const up = new Path2D();
+  const down = new Path2D();
+  const step = Math.max(1, Math.floor((last - first + 1) / Math.max(1, g.plotW)));
+  for (let i = first; i <= last; i += step) {
+    const val = l.buf[i];
+    if (!isFinite(val)) continue;
+    const y = toY(val);
+    const x = idxToX(i, g, v) - w / 2;
+    (val >= 0 ? up : down).rect(x, Math.min(y, zeroY), w, Math.max(1, Math.abs(y - zeroY)));
+  }
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = THEME.up;
+  ctx.fill(up);
+  ctx.fillStyle = THEME.down;
+  ctx.fill(down);
+  ctx.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Agent annotations
+// ---------------------------------------------------------------------------
+
+export interface Anno {
+  id: number;
+  symbol: string;
+  interval: string;
+  shape: 'marker' | 'level' | 'zone' | 'trend' | 'note';
+  t: number;
+  price: number;
+  t2: number | null;
+  price2: number | null;
+  text: string;
+  author: string;
+  tone: 'bull' | 'bear' | 'info';
+  confidence: number | null;
+}
+
+const TONE: Record<string, string> = {
+  bull: THEME.up,
+  bear: THEME.down,
+  info: THEME.accent,
+};
+
+/**
+ * What an agent drew, on the chart the human is watching.
+ *
+ * On the fx canvas with the crosshair, because there are tens of these rather
+ * than tens of thousands and they should move with the pointer, not wait for
+ * a data repaint. Positioned by timestamp, so a mark stays on its bar through
+ * every zoom and pan.
+ */
+export function drawAnnos(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series, annos: Anno[],
+  hover: Cross,
+) {
+  if (!annos.length || s.len === 0) return;
+  const tLeft = s.t[Math.max(0, Math.min(s.len - 1, Math.floor(v.i0)))];
+  const tRight = s.t[Math.max(0, Math.min(s.len - 1, Math.ceil(v.i0 + v.span)))];
+  ctx.font = '11px ui-system, -apple-system, system-ui, sans-serif';
+
+  let hovered: { a: Anno; x: number; y: number } | null = null;
+
+  for (const a of annos) {
+    const col = TONE[a.tone] ?? THEME.accent;
+    const x = idxToX(s.indexAt(a.t), g, v);
+    const y = priceToY(a.price, g, v);
+
+    if (a.shape === 'level') {
+      // A level spans the whole view, so it is visible whatever the pan.
+      if (y < -10 || y > g.plotH + 10) continue;
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.75;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(y) + 0.5);
+      ctx.lineTo(g.plotW, Math.round(y) + 0.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      tag(ctx, 6, y - 9, a, col, g);
+      continue;
+    }
+
+    // Everything else is anchored in time: skip what is off screen, but only
+    // after the level case, which is never off screen horizontally.
+    if (a.t2 == null && (a.t < tLeft || a.t > tRight)) continue;
+    if (a.t2 != null && (a.t2 < tLeft || a.t > tRight)) continue;
+
+    if ((a.shape === 'zone' || a.shape === 'trend') && a.t2 != null && a.price2 != null) {
+      const x2 = idxToX(s.indexAt(a.t2), g, v);
+      const y2 = priceToY(a.price2, g, v);
+      if (a.shape === 'zone') {
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.1;
+        ctx.fillRect(Math.min(x, x2), Math.min(y, y2), Math.abs(x2 - x), Math.abs(y2 - y));
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = col;
+        ctx.strokeRect(Math.min(x, x2), Math.min(y, y2), Math.abs(x2 - x), Math.abs(y2 - y));
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
+      tag(ctx, Math.min(x, x2), Math.min(y, y2) - 9, a, col, g);
+      continue;
+    }
+
+    // marker / note
+    if (a.shape === 'marker') {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#06070a';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+    tag(ctx, x + 8, y - 9, a, col, g);
+
+    // Generous hit box: the dot is 9px across but the author tag beside it is
+    // part of the same object as far as anyone pointing at it is concerned.
+    if (hover.on && hover.x > x - 16 && hover.x < x + 110 && Math.abs(hover.y - y) < 16) {
+      hovered = { a, x, y };
+    }
+  }
+
+  // Full text only for the one under the pointer: twenty agents all shouting
+  // their reasoning at once is unreadable, so the chart shows the author and
+  // reveals the rest on hover.
+  if (hovered) bubble(ctx, g, hovered.x, hovered.y, hovered.a);
+}
+
+/** The always-visible part: author, and a confidence pip. */
+function tag(
+  ctx: CanvasRenderingContext2D, x: number, y: number, a: Anno, col: string, g: Geom,
+) {
+  const txt = a.confidence == null
+    ? a.author
+    : `${a.author} ${Math.round(a.confidence * 100)}%`;
+  const w = ctx.measureText(txt).width + 10;
+  // The newest bar sits at the right edge, which is exactly where an agent
+  // marking "right now" lands: flip the tag inward rather than let it run
+  // into the price axis.
+  if (x + w > g.plotW) x = Math.max(0, x - w - 14);
+  y = Math.max(8, Math.min(y, g.plotH - 8));
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = '#12151c';
+  ctx.fillRect(x, y - 8, w, 16);
+  ctx.fillStyle = col;
+  ctx.fillRect(x, y - 8, 2, 16);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = THEME.text;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(txt, x + 6, y);
+}
+
+function bubble(ctx: CanvasRenderingContext2D, g: Geom, x: number, y: number, a: Anno) {
+  const words = a.text.split(/\s+/);
+  const maxW = 260;
+  const lines: string[] = [];
+  let cur = '';
+  for (const word of words) {
+    const next = cur ? `${cur} ${word}` : word;
+    if (ctx.measureText(next).width > maxW && cur) { lines.push(cur); cur = word; }
+    else cur = next;
+  }
+  if (cur) lines.push(cur);
+
+  const lh = 15;
+  const w = Math.min(maxW + 16, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16);
+  const h = lines.length * lh + 10;
+  // Flip the bubble when it would run off the right or top edge.
+  const bx = x + w + 20 > g.plotW ? x - w - 12 : x + 12;
+  const by = Math.max(4, Math.min(y - h / 2, g.plotH - h - 4));
+
+  ctx.fillStyle = 'rgba(8,10,14,0.95)';
+  ctx.fillRect(bx, by, w, h);
+  ctx.strokeStyle = TONE[a.tone] ?? THEME.accent;
+  ctx.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
+  ctx.fillStyle = THEME.text;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  lines.forEach((l, i) => ctx.fillText(l, bx + 8, by + 6 + i * lh));
 }
