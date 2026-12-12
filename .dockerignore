@@ -4,3 +4,9 @@
 web/out
 .git
 fixtures
+
+# Never ship credentials into a build context.
+.env
+**/.env
+**/.env.*
+!**/.env.example

@@ -52,8 +52,12 @@ impl Config {
                 .filter(|k| !k.trim().is_empty()),
             llm_base: std::env::var("LLM_BASE")
                 .unwrap_or_else(|_| "https://api.groq.com/openai/v1".into()),
+            // Checked against Groq's /models on 13 Dec: the obvious default,
+            // llama-3.3-70b-versatile, is not served on this account and a
+            // request for it 404s. Model ids get retired; if chat starts
+            // failing, list /models before assuming the code is wrong.
             llm_model: std::env::var("LLM_MODEL")
-                .unwrap_or_else(|_| "llama-3.3-70b-versatile".into()),
+                .unwrap_or_else(|_| "openai/gpt-oss-120b".into()),
             stt_model: std::env::var("STT_MODEL")
                 .unwrap_or_else(|_| "whisper-large-v3-turbo".into()),
             synth_history_bars: env("SYNTH_HISTORY")
