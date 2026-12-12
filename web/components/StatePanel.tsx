@@ -9,18 +9,20 @@ import { StateSummary } from '../lib/agentfeed';
  * the numbers came from.
  */
 export default function StatePanel({
-  state, annos, onClear,
+  state, annos, onClear, onScenario,
 }: {
   state: StateSummary | null;
   annos: number;
   onClear: () => void;
+  /** Ask Horizon for the distribution conditional on reaching this level. */
+  onScenario?: (price: number) => void;
 }) {
   if (!state) {
     return (
-      <aside className="rail">
-        <div className="rail-head">MARKET STATE</div>
+      <>
+        <div className="rail-sub">MARKET STATE</div>
         <p className="muted">Waiting for enough history.</p>
-      </aside>
+      </>
     );
   }
 
@@ -30,7 +32,7 @@ export default function StatePanel({
     t.direction === 'up' ? 'var(--up)' : t.direction === 'down' ? 'var(--down)' : 'var(--dim)';
 
   return (
-    <aside className="rail">
+    <>
       <div className="rail-head">
         MARKET STATE
         <code>GET /v1/chart/{state.symbol.replace('/', '-')}/state</code>
@@ -69,7 +71,12 @@ export default function StatePanel({
           <table className="levels">
             <tbody>
               {state.levels.slice(0, 6).map((l, i) => (
-                <tr key={i}>
+                <tr
+                  key={i}
+                  className={onScenario ? 'clickable' : undefined}
+                  title={onScenario ? 'Show the forecast conditional on reaching this level' : undefined}
+                  onClick={() => onScenario?.(l.price)}
+                >
                   <td style={{ color: l.kind === 'support' ? 'var(--up)' : 'var(--down)' }}>
                     {l.kind === 'support' ? 'S' : 'R'}
                   </td>
@@ -95,7 +102,7 @@ export default function StatePanel({
           ? 'None yet. An agent calling POST /v1/annotations — or the annotate tool over MCP — draws here.'
           : `${annos} on this symbol. Hover a mark to read it.`}
       </p>
-    </aside>
+    </>
   );
 }
 

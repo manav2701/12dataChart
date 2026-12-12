@@ -126,3 +126,76 @@ button[data-on="true"] { background: #1b2030; border-color: var(--accent); color
 footer a { color: var(--dim); text-decoration: none; }
 footer a:hover { color: var(--accent); }
 footer button { padding: 2px 8px; font-size: 10px; }
+
+/* ---- horizon panel ----------------------------------------------------- */
+
+.hz-controls { display: flex; gap: 6px; margin: 8px 0 2px; }
+.hz-controls select { flex: 1; font-size: 11px; padding: 4px 6px; }
+
+.hz-cond {
+  margin: 10px 0 0;
+  padding: 7px 9px;
+  background: #121829;
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  line-height: 1.5;
+}
+
+.cell em { font-style: normal; font-size: 9px; color: var(--dim); letter-spacing: 0.4px; }
+
+.cov { margin-top: 8px; }
+
+.cov-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: #0d0f14;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.cov-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #3d5bd0, var(--accent));
+}
+
+/* The 80% mark the band is claiming, so the bar is read against a target
+   rather than as "more is better". */
+.cov-bar b {
+  position: absolute;
+  top: -2px;
+  width: 1px;
+  height: 10px;
+  background: var(--text);
+  opacity: 0.8;
+}
+
+.cov-row { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; }
+.cov-row strong { font-size: 17px; }
+.cov-row span { font-size: 11px; color: var(--dim); line-height: 1.35; }
+
+.drivers { margin: 4px 0 0; padding-left: 15px; color: var(--dim); line-height: 1.6; }
+.drivers li { font-size: 11px; }
+
+.muted.small { font-size: 10px; line-height: 1.5; margin-top: 10px; opacity: 0.75; }
+
+.levels tr.clickable { cursor: pointer; }
+.levels tr.clickable:hover { background: #151a26; }
+
+button.wide { width: 100%; margin-top: 8px; font-size: 11px; }
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 4px;
+  position: sticky;
+  top: -10px;
+  background: var(--panel);
+  padding: 2px 0 6px;
+  z-index: 2;
+}
+
+.tabs button { flex: 1; font-size: 11px; padding: 5px 0; }
+
+.hz-cond[data-thin='true'] { border-left-color: #6b6150; color: var(--dim); }

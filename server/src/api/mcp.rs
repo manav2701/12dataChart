@@ -12,7 +12,9 @@
 
 use crate::config::{from_slug, to_slug};
 use crate::engine::annotations::NewAnnotation;
+use crate::engine::horizon::{terminal_stats, Condition, Model, Params};
 use crate::engine::indicators::Ind;
+use crate::engine::store::now_ms;
 use crate::engine::Hub;
 use crate::model::Tf;
 use axum::extract::State;
@@ -88,6 +90,8 @@ pub async fn handler(State(hub): State<Arc<Hub>>, body: String) -> impl IntoResp
                 "instructions": "Real-time market charts. Call get_state first: it returns \
 trend, volatility, momentum, regime, support and resistance, and a one-sentence narrative \
 you can quote. Use get_chart when you need the raw candles or an indicator series. Use \
+get_forecast for the distribution of where price could go next, with a live \
+calibration score for how often that distribution has been right. Use \
 annotate to draw your conclusion on the chart the human is watching — it appears on their \
 screen immediately. Every number here comes from the same bars that are on that screen."
             }),
@@ -173,6 +177,29 @@ fn tools(hub: &Hub) -> Vec<Value> {
                     "symbol": sym_schema(hub),
                     "interval": interval_schema(),
                     "lookback": { "type": "integer", "minimum": 30, "maximum": 5000 }
+                },
+                "required": ["symbol"]
+            }
+        }),
+        json!({
+            "name": "get_forecast",
+            "description": "The distribution of where price could go over the next N bars, from a filtered historical simulation over this instrument's own recent returns. Returns quantile bands, the terminal distribution, the probability of finishing above the current price, the drivers behind the shape, and a calibration block saying how often this model's 80% band has actually contained the realised price. It is a spread of outcomes consistent with recent behaviour, not a prediction of direction; zero drift is imposed by construction. Optionally pass a scenario (touches_above, stays_below, and so on) to get its probability and the distribution conditional on it — this filters the paths already simulated, so it is an exact conditional, not a re-run.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "symbol": sym_schema(hub),
+                    "interval": interval_schema(),
+                    "steps": { "type": "integer", "minimum": 5, "maximum": 240,
+                               "description": "Bars ahead. Default 60." },
+                    "model": { "type": "string", "enum": ["filtered_bootstrap", "block_bootstrap", "gbm_ewma"],
+                               "description": "Default filtered_bootstrap (historical residuals rescaled to current volatility). block_bootstrap is the unfiltered version, gbm_ewma the thin-tailed normal comparison." },
+                    "touches_above": { "type": "number", "description": "Scenario: price reaches this level at any point." },
+                    "touches_below": { "type": "number" },
+                    "stays_above": { "type": "number", "description": "Scenario: price never goes below this level." },
+                    "stays_below": { "type": "number" },
+                    "ends_above": { "type": "number", "description": "Scenario: price finishes above this level." },
+                    "ends_below": { "type": "number" },
+                    "within": { "type": "integer", "description": "Bars the scenario must hold within. Defaults to the full horizon." }
                 },
                 "required": ["symbol"]
             }
@@ -356,6 +383,78 @@ oldest first, t in unix milliseconds. Latest close {}.",
             ))
         }
 
+        "get_forecast" => {
+            let (id, name) = arg_sym(hub, args)?;
+            let tf = arg_tf(args);
+            let p = Params {
+                steps: arg_usize(args, "steps", 60, 5, 240),
+                model: args
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .and_then(Model::parse)
+                    .unwrap_or(Model::FilteredBootstrap),
+                ..Params::default()
+            };
+            let cond: Condition =
+                serde_json::from_value(args.clone()).unwrap_or_default();
+            let bars = hub.tail(id, tf, p.lookback + 2);
+            let f = hub.horizon[id as usize]
+                .forecast(
+                    &bars,
+                    tf,
+                    p,
+                    hub.horizon_seed(id),
+                    now_ms(),
+                    // No density grid: a 60x192 float grid is tens of
+                    // kilobytes of JSON that a language model cannot use.
+                    // The browser asks for it; an agent never should.
+                    0,
+                    if cond.is_empty() { None } else { Some(cond) },
+                )
+                .ok_or_else(|| {
+                    format!(
+                        "not enough {} history for {name} to forecast: {} bars, 60 needed",
+                        tf.label(),
+                        bars.len()
+                    )
+                })?;
+
+            let prose = crate::api::horizon::narrate(&name, &f);
+            let last = p.steps - 1;
+            let q = |i: usize| f.quantiles.get(i).map(|v| v[last]);
+            let (mean, sd, p05, p95) = terminal_stats(&f.terminal_sorted);
+            let data = json!({
+                "symbol": name,
+                "interval": tf.label(),
+                "origin": f.origin,
+                "origin_t": f.origin_t,
+                "steps": p.steps,
+                "horizon_ends_at": f.origin_t + p.steps as i64 * tf.ms(),
+                "model": f.params.model,
+                "n_paths": f.n_paths,
+                // The terminal cross-section, which is what a model can
+                // actually reason about. The full bands are on
+                // GET /v1/horizon if something needs to draw them.
+                "terminal": {
+                    "p10": q(0), "p25": q(1), "p50": q(2), "p75": q(3), "p90": q(4),
+                    "mean": mean, "sd": sd, "p05": p05, "p95": p95,
+                    "prob_above_origin": if f.terminal_sorted.is_empty() { None } else {
+                        Some((f.terminal_sorted.iter().filter(|x| **x > f.origin).count() as f64
+                            / f.terminal_sorted.len() as f64 * 1000.0).round() / 1000.0)
+                    },
+                },
+                "condition": f.condition.as_ref().map(|c| json!({
+                    "description": c.description,
+                    "probability": c.probability,
+                    "matched_paths": c.matched,
+                    "total_paths": c.total,
+                })),
+                "calibration": f.calibration,
+                "drivers": crate::api::horizon::drivers_for(hub, id, &f),
+            });
+            Ok(two_part(prose, &data))
+        }
+
         "annotate" => {
             let (id, name) = arg_sym(hub, args)?;
             let mut body: NewAnnotation =
@@ -369,7 +468,7 @@ oldest first, t in unix milliseconds. Latest close {}.",
         }
 
         other => Err(format!(
-            "unknown tool \"{other}\". Available: list_symbols, get_state, get_chart, get_levels, annotate."
+            "unknown tool \"{other}\". Available: list_symbols, get_state, get_chart, get_levels, get_forecast, annotate."
         )),
     }
 }

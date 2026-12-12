@@ -1,6 +1,8 @@
 use crate::model::{Bar, Tf, Tick};
 use super::aggregator::{Aggregator, Ev};
 use super::annotations::{AnnoStore, Annotation, Annotations, NewAnnotation};
+use super::horizon::Params;
+use super::horizon_store::HorizonSlot;
 use super::state::MarketState;
 use bytes::Bytes;
 use parking_lot::RwLock;
@@ -38,6 +40,8 @@ pub struct Hub {
     pub tx_json: broadcast::Sender<Arc<JsonEv>>,
     /// Agent-written annotations, bounded per symbol.
     pub anno: AnnoStore,
+    /// One cached forward ensemble and calibration record per symbol.
+    pub horizon: Vec<HorizonSlot>,
     seq: std::sync::atomic::AtomicU32,
 }
 
@@ -57,6 +61,7 @@ impl Hub {
         let (tx_json, _) = broadcast::channel(1024);
         Arc::new(Hub {
             anno: AnnoStore::new(Annotations::new(symbols.len())),
+            horizon: (0..symbols.len()).map(|_| HorizonSlot::default()).collect(),
             stores,
             index,
             names: symbols.to_vec(),
@@ -127,6 +132,27 @@ impl Hub {
 
     pub fn annotations(&self, sym: u16) -> Vec<Annotation> {
         self.anno.read().list(sym)
+    }
+
+    /// A stable per-symbol seed, so the same bar always yields the same
+    /// cloud and two readers of the same instant agree.
+    pub fn horizon_seed(&self, sym: u16) -> u64 {
+        0x9E37_79B9_7F4A_7C15u64.wrapping_mul(sym as u64 + 1)
+    }
+
+    /// Score any forecast that this bar close has made due.
+    pub fn settle_horizon(&self, sym: u16, tf: Tf, bar: &Bar) -> usize {
+        self.horizon[sym as usize].settle(tf, bar)
+    }
+
+    /// Seed the calibration record by walking history. Runs once at boot,
+    /// off the request path.
+    pub fn seed_calibration(&self, sym: u16, tf: Tf, params: Params, anchors: usize) -> usize {
+        // Enough history for every anchor to sit a full horizon from the
+        // next, so the scored outcomes are close to independent.
+        let want = params.lookback + params.steps * (anchors + 2) + 64;
+        let bars = self.tail(sym, tf, want);
+        self.horizon[sym as usize].backfill(&bars, tf, params, self.horizon_seed(sym), anchors)
     }
 }
 

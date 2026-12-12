@@ -1,8 +1,9 @@
 import { Series } from '../series';
 import { IndicatorSet, Spec } from '../indicators';
+import { Cloud, Forecast } from '../horizon';
 import {
   Anno, Cross, Geom, View, drawAnnos, drawCandles, drawFx, drawGrid,
-  drawOverlays, idxToX, xToIdx,
+  drawHorizon, drawOverlays, idxToX, xToIdx,
 } from './layers';
 
 const PAD_R = 76;
@@ -37,6 +38,11 @@ export class ChartEngine {
   readonly inds = new IndicatorSet();
   /** What agents have drawn. Small; redrawn with the crosshair. */
   private annos: Anno[] = [];
+  /** The forward forecast, and the crossfading density grid behind it. */
+  private fc: Forecast | null = null;
+  private cloud: Cloud | null = null;
+  /** Bars of empty space to hold open to the right, for the forecast. */
+  private forward = 0;
   private v: View = { i0: 0, span: 240, pMin: 0, pMax: 1 };
   private cross: Cross = { x: 0, y: 0, on: false };
 
@@ -99,6 +105,34 @@ export class ChartEngine {
     this.invalidate(true);
   }
 
+  /**
+   * A new forecast. The cloud crossfades from the previous grid over 300ms,
+   * which is what makes it breathe rather than snap.
+   */
+  setForecast(f: Forecast | null) {
+    const was = this.forward;
+    this.forward = f ? f.steps : 0;
+    // Turning Horizon on (or changing its length) changes how much of the
+    // chart is the future, so re-frame — but only while following the live
+    // edge, never while the user is reading some older stretch.
+    if (this.follow && was !== this.forward) {
+      this.v.i0 = Math.max(0, this.series.len - this.v.span + this.room());
+      this.dirtyBg = true;
+    }
+    this.fc = f;
+    if (f?.density) {
+      if (!this.cloud) this.cloud = new Cloud();
+      this.cloud.push(f.density);
+    } else if (!f) {
+      this.cloud = null;
+    }
+    this.dirtyMain = true;
+  }
+
+  get forecast() {
+    return this.fc;
+  }
+
   setAnnos(list: Anno[]) {
     this.annos = list;
     this.dirtyFx = true;
@@ -120,9 +154,21 @@ export class ChartEngine {
   /** Snap back to the right edge showing the most recent `span` bars. */
   resetView() {
     this.v.span = Math.min(Math.max(60, this.series.len), 240);
-    this.v.i0 = Math.max(0, this.series.len - this.v.span);
+    this.v.i0 = Math.max(0, this.series.len - this.v.span + this.room());
     this.follow = true;
     this.invalidate(true);
+  }
+
+  /**
+   * How much empty space to keep to the right of the last candle.
+   *
+   * A forecast drawn past the right edge is a forecast nobody sees, so the
+   * viewport has to make room for it. Capped at a third of the span: the
+   * past is still the subject of the chart.
+   */
+  private room() {
+    if (!this.forward) return 0;
+    return Math.min(this.forward, this.v.span * 0.33);
   }
 
   invalidate(full = false) {
@@ -227,9 +273,13 @@ export class ChartEngine {
 
   private clampView() {
     const n = this.series.len;
-    // allow a little empty space on the right, which is where Horizon goes
-    const maxI0 = Math.max(0, n - this.v.span * 0.4);
+    // Empty space on the right is where Horizon goes. Allow panning a little
+    // past the end of the forecast too, so the far edge of the cone can be
+    // brought fully into view.
+    const maxI0 = Math.max(0, n - this.v.span * 0.4 + this.room());
     this.v.i0 = Math.min(Math.max(-this.v.span * 0.1, this.v.i0), maxI0);
+    // "Following" means the live edge is on screen, which with a forecast
+    // open means the right edge has reached at least the last candle.
     this.follow = this.v.i0 + this.v.span >= n - 1.5;
   }
 
@@ -255,6 +305,22 @@ export class ChartEngine {
         if (!isFinite(y)) continue;
         if (y < lo) lo = y;
         if (y > hi) hi = y;
+      }
+    }
+    // The forward cone is part of what is on screen. Without this the cloud
+    // is clipped the moment volatility widens it past the candles' own
+    // range, which is exactly when it is worth looking at. Only the visible
+    // part of it counts, so panning away from the cone releases the scale.
+    const fc = this.fc;
+    if (fc?.quantiles?.p10?.length) {
+      const anchor = s.len - 1;
+      const vis = Math.min(fc.steps, Math.max(0, Math.ceil(this.v.i0 + this.v.span) - anchor));
+
+      for (let k = 0; k < vis; k++) {
+        const a = fc.quantiles.p10[k];
+        const b = fc.quantiles.p90[k];
+        if (a < lo) lo = a;
+        if (b > hi) hi = b;
       }
     }
     if (!isFinite(lo) || !isFinite(hi)) return;
@@ -287,9 +353,13 @@ export class ChartEngine {
     // No-op unless the series grew or the set changed.
     this.inds.recompute(s);
     if (this.dirtyBg) { drawGrid(this.bgc, this.g, this.v, s, this.tfMs); this.dirtyBg = false; }
+    // The crossfade has to keep painting for its own 300ms even when no
+    // data arrived, or the cloud freezes halfway through the blend.
+    if (this.cloud?.animating) this.dirtyMain = true;
     if (this.dirtyMain) {
       drawCandles(this.mainc, this.g, this.v, s);
       drawOverlays(this.mainc, this.g, this.v, s, this.inds.lines);
+      drawHorizon(this.mainc, this.g, this.v, s, this.fc, this.cloud);
       this.dirtyMain = false;
     }
     if (this.dirtyFx) {

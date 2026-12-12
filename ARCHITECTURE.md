@@ -624,7 +624,8 @@ agent and the human read the same numbers.
 
 ---
 
-### Phase 5 — Horizon
+### Phase 5 — Horizon ✅ DONE
+
 **Sat 18:00 → 22:00 (4h), then sleep**
 
 Section 7, built in this order so each step is independently shippable:
@@ -638,7 +639,127 @@ Section 7, built in this order so each step is independently shippable:
 **Done when:** the cloud is on the chart, it breathes, and there is a coverage number under it that isn't 0.00.
 **Trap:** step 2 is where you can lose two hours to WebGL boilerplate. If the shader isn't drawing by 14:30, drop it — the quantile bands alone look good, and a filled band between p10 and p90 with 20% alpha is 90% of the visual for 5% of the risk.
 
----
+#### What shipped
+
+All five steps, plus conditioning on the chart. 45 unit tests pass.
+
+| File | What it is |
+| --- | --- |
+| `engine/horizon.rs` | Three models, quantiles, density grid, ghost paths, path filtering |
+| `engine/calibration.rs` | Pending forecasts, settlement on bar close, coverage + CRPS |
+| `engine/horizon_store.rs` | Per-symbol ensemble cache, `[tf][model]` calibration buckets, history backfill |
+| `api/horizon.rs` | `/v1/horizon/{sym}`, `/condition`, `/calibration`; narration for MCP |
+| `web/lib/horizon.ts` | Fetch, base64 grid decode, blur, colour LUT, 300ms crossfade |
+| `web/lib/render/layers.ts` | `drawHorizon` — cloud, bands, ghosts, median, the *now* divider |
+| `web/components/HorizonPanel.tsx` | The readout and the calibration bar |
+
+#### Five departures from the plan
+
+**1. No WebGL. The cloud is a 60×160 canvas scaled up by `drawImage`.**
+The plan's own trap note said to drop the shader if it wasn't drawing in
+time. It never got started: the grid is about 10,000 cells, and blitting a
+tiny offscreen canvas into the forward region with the browser's bilinear
+filtering *is* a texture upload and a colormap, in four lines, with no
+context to lose and no second render path to maintain. Budgeted 60 minutes,
+cost about ten. The 300ms crossfade between successive grids — what makes
+the cloud breathe — is fifteen more lines on top.
+
+**2. The default model is filtered historical simulation, not the block
+bootstrap.** GARCH(1,1)-shaped recursion (α=0.08, β=0.90), standardising
+each historical return by the volatility that prevailed when it happened and
+re-inflating by the volatility forecast for the step being simulated. Raw
+block bootstrap is still there and still selectable; so is a normal-returns
+GBM. All three are scored side by side, which is the point.
+
+**3. Conditioning is ensemble filtering, not re-simulation.** Asking "what
+if it reaches 102,624?" keeps the paths that do and recomputes quantiles and
+density over that subset. Exact, not approximate, and it costs a scan rather
+than a second simulation — the whole conditional response is one pass over
+paths already in memory.
+
+**4. The density grid goes over the wire as base64 bytes, not JSON numbers.**
+Each cell is normalised to [0,1] and feeds a 256-step colour ramp, so one
+byte is exactly as much precision as anything downstream can use. 148KB a
+poll became 20KB.
+
+**5. The rail is tabbed.** Horizon and Market State are each a full panel;
+stacked, they were 1,323px of content in a 525px rail, which buried Market
+State 800px below the fold.
+
+#### Three bugs worth recording
+
+**The variance runaway.** Asking for `touches_above: 99999` on XRP at $2.41
+came back with *two matching paths* and a median of 3.9e30. The GARCH
+recursion is `v' = ω + (α·z² + β)·v`, so any residual with `z² > (1−β)/α`
+grows the variance, and across 4,000 paths × 60 steps a block that chains
+several large residuals compounds without bound. Fixed by capping
+conditional variance at 25× the long-run level (5× in standard deviation) —
+standard practice in filtered historical simulation, and it says something
+defensible rather than arbitrary: volatility can spike, but not beyond five
+times its own long-run level inside one horizon. There is now a test that
+simulates 4,000 paths at three volatility levels and asserts no path moves
+more than 20× in either direction.
+
+**Calibration coverage stuck at 0.60 against a nominal 0.80.** Two
+independent causes, both found by measuring realised versus simulated
+dispersion rather than by reading the code. First, the original EWMA (λ=0.94)
+is IGARCH: `E[v'] = v`, so variance is a martingale and a forecast begun in
+a quiet stretch stays quiet for all 60 steps. Replacing it with a
+mean-reverting GARCH shape (persistence 0.98, half-life ≈34 bars) was most of
+the fix. Second, the backfill anchors were 4 bars apart, so 136 "independent"
+scored forecasts were heavily-overlapping windows over about nine hours of
+one stretch of history; the stride is now at least the horizon length.
+Coverage went 0.588 → 0.727 on BTC 1min.
+
+**A test that was wrong about its own fixture.** `conditioning_is_a_subset`
+failed with "expected a strict subset, got 0". The model was fine; the test's
+random walk divided by `2^31` on a value it had already shifted to 31 bits,
+so every step was negative and the series only ever fell — no path could rise
+1%. Worth recording because the first instinct was to go looking in the
+simulation.
+
+#### Where it landed
+
+Scored on 121 non-overlapping 60-bar forecasts per symbol per timeframe,
+seeded from history at boot (all three models, 1min and 15min, ~1.5s on a
+background thread):
+
+| Symbol / tf | Model | Coverage (nominal 0.80) | CRPS % of price |
+| --- | --- | --- | --- |
+| BTC 1min | filtered | 0.694 | 0.994 |
+| BTC 1min | block | 0.760 | 0.993 |
+| BTC 1min | gbm | 0.702 | 0.936 |
+| ETH 15min | filtered | 0.826 | 3.890 |
+| ETH 15min | block | 0.793 | 3.937 |
+| ETH 15min | gbm | 0.826 | 3.669 |
+
+The honest reading: **on the synthetic feed the filtered model is not better
+than the others**, and on BTC 1min the plain normal model has the best CRPS.
+That is the expected result and not a bug — the synthetic walk has near-iid
+returns with no volatility clustering, so there is nothing for volatility
+filtering to exploit, and a model that assumes clustering pays for the
+assumption. The comparison is worth keeping visible precisely because it can
+come out this way; it is also the reason to re-read this table against the
+live Twelve Data crypto feed, where clustering is real, before claiming
+anything for FHS on stage.
+
+Panel copy says the same thing in words — "below the 80% it claims: treat the
+band as overconfident" — rather than hiding a 0.69 behind a green tick.
+
+#### Agent surface
+
+`get_forecast` takes `symbol`, `interval`, `steps`, `model`, and any of
+`touches_above`, `touches_below`, `stays_above`, `stays_below`, `ends_above`,
+`ends_below`, `within`. It answers in prose, with the calibration verdict
+attached to every answer:
+
+> 69% of 4000 simulated paths for BTC/USD touch 102,624 or above (2,757
+> paths). Conditional on that: over the next 1.0 hours… Calibration on this
+> symbol and interval: the 80% band has contained the realised price 73% of
+> the time over 121 scored forecasts… That is below the 80% it claims.
+
+A scenario too rare to resolve gets a probability and an explicit refusal to
+describe a distribution, rather than quantiles computed from two paths.
 
 ### Phase 6 — Official window: adapt, Echo, Swarm
 **Sun 12:12 → 16:30 — the clock they're actually counting**

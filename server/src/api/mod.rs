@@ -1,3 +1,4 @@
+pub mod horizon;
 pub mod mcp;
 pub mod proto;
 pub mod rest;

@@ -9,6 +9,8 @@ import { PRESETS, parseSpec } from '../lib/indicators';
 import { AgentChannel, StateSummary } from '../lib/agentfeed';
 import { Anno } from '../lib/render/layers';
 import StatePanel from './StatePanel';
+import HorizonPanel from './HorizonPanel';
+import { Forecast, fetchConditional, fetchForecast } from '../lib/horizon';
 
 const TFS = ['1s', '5s', '1min', '5min', '15min', '1h', '1day'];
 
@@ -31,6 +33,18 @@ export default function Chart() {
   const [state, setState] = useState<StateSummary | null>(null);
   const [annos, setAnnos] = useState(0);
   const [rail, setRail] = useState(true);
+  /**
+   * The rail holds two full panels and only ~520px of screen. Stacking them
+   * buried Market State 800px below the fold, where nobody scrolled to find
+   * it, so they take turns instead.
+   */
+  const [tab, setTab] = useState<'horizon' | 'state'>('horizon');
+  const [hzOn, setHzOn] = useState(true);
+  const [hzModel, setHzModel] = useState('filtered_bootstrap');
+  const [hzSteps, setHzSteps] = useState(60);
+  const [fc, setFc] = useState<Forecast | null>(null);
+  /** A price level dragged on the chart, turning the cloud conditional. */
+  const [condLevel, setCondLevel] = useState<number | null>(null);
 
   // mount once: series, engine, socket
   useEffect(() => {
@@ -95,6 +109,51 @@ export default function Chart() {
     setState(null);
     agentRef.current?.subscribe(symbol, tf);
   }, [symbol, tf]);
+
+  // Horizon. Polled rather than streamed: it is a derived view that is
+  // recomputed on bar close, and asking for it once a second is both simpler
+  // and cheaper than pushing a 46KB density grid down the socket.
+  useEffect(() => {
+    if (!hzOn) {
+      engineRef.current?.setForecast(null);
+      setFc(null);
+      return;
+    }
+    let stop = false;
+    let ctl: AbortController | null = null;
+
+    const tick = async () => {
+      ctl?.abort();
+      ctl = new AbortController();
+      const opts = { symbol, interval: tf, steps: hzSteps, model: hzModel };
+      try {
+        const f =
+          condLevel == null
+            ? await fetchForecast(opts, ctl.signal)
+            : await fetchConditional(
+                opts,
+                condLevel > (seriesRef.current?.lastClose() ?? 0)
+                  ? { touches_above: condLevel }
+                  : { touches_below: condLevel },
+                ctl.signal,
+              );
+        if (stop) return;
+        setFc(f);
+        engineRef.current?.setForecast(f);
+      } catch {
+        // An aborted or failed poll is not worth tearing the cloud down for;
+        // the next tick will replace it.
+      }
+    };
+
+    tick();
+    const iv = setInterval(tick, 2000);
+    return () => {
+      stop = true;
+      ctl?.abort();
+      clearInterval(iv);
+    };
+  }, [symbol, tf, hzOn, hzModel, hzSteps, condLevel]);
 
   // Indicator set. Parsed here, computed in the engine, never in React.
   useEffect(() => {
@@ -171,7 +230,49 @@ export default function Chart() {
 
       <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
         <div ref={hostRef} style={{ position: 'relative', flex: 1, minWidth: 0 }} />
-        {rail && <StatePanel state={state} annos={annos} onClear={clearAnnos} />}
+        {rail && (
+          <aside className="rail">
+            <div className="tabs">
+              <button data-on={tab === 'horizon'} onClick={() => setTab('horizon')}>
+                Horizon
+              </button>
+              <button data-on={tab === 'state'} onClick={() => setTab('state')}>
+                Market state
+              </button>
+            </div>
+
+            {tab === 'horizon' ? (
+              <>
+                <HorizonPanel
+                  fc={fc}
+                  model={hzModel}
+                  onModel={setHzModel}
+                  steps={hzSteps}
+                  onSteps={setHzSteps}
+                  enabled={hzOn}
+                  onToggle={() => setHzOn((x) => !x)}
+                />
+                {condLevel != null && (
+                  <button className="wide" onClick={() => setCondLevel(null)}>
+                    clear scenario
+                  </button>
+                )}
+              </>
+            ) : (
+              <StatePanel
+                state={state}
+                annos={annos}
+                onClear={clearAnnos}
+                onScenario={(p) => {
+                  setCondLevel(p);
+                  // Picking a level is a Horizon question, so go and show
+                  // the answer rather than leaving it on another tab.
+                  setTab('horizon');
+                }}
+              />
+            )}
+          </aside>
+        )}
       </div>
 
       <footer

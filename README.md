@@ -30,6 +30,16 @@ streams live ticks from `wss://ws.twelvedata.com/v1/quotes/price`.
 - **Binary to the browser, JSON to agents.** A 5,000-bar snapshot is 240KB
   binary against ~1.4MB of JSON, and the browser does no parsing.
 
+**Horizon** is the forward half of the chart: 4,000 simulated paths from the
+last close, drawn as a probability cloud with quantile bands and three real
+sampled paths through it. Three models — filtered historical simulation,
+raw block bootstrap, normal-returns GBM — and under each one a live score
+for how often its 80% band has actually contained the price, computed from
+non-overlapping forecasts settled against what happened next. The score is
+reported whether or not it flatters the model. Clicking a support or
+resistance level conditions the whole cloud on reaching it, by keeping the
+paths that do.
+
 ## Endpoints
 
 | | |
@@ -41,6 +51,9 @@ streams live ticks from `wss://ws.twelvedata.com/v1/quotes/price`.
 | `GET /v1/chart/{slug}/levels` | support and resistance with touch counts |
 | `GET /v1/stream/{slug}?interval=1min&closes_only=true` | SSE: `hello`, `bar`, `close`, `annotation` |
 | `GET /v1/events` | SSE across every symbol: `close`, `annotation` |
+| `GET /v1/horizon/{slug}?interval=1min&steps=60&model=filtered_bootstrap` | the forward distribution: quantile bands, density grid, ghost paths, calibration |
+| `POST /v1/horizon/{slug}/condition` | the same, conditional on a scenario — `touches_above`, `stays_below`, `ends_above`, `within`, … |
+| `GET /v1/horizon/{slug}/calibration?interval=1min` | how often this model's 80% band has actually contained the price, per model |
 | `POST /v1/annotations` | draw on the chart the human is watching |
 | `GET`/`DELETE /v1/annotations/{slug}` | list, or clear |
 | `DELETE /v1/annotations/{slug}/{id}` | retract one |
@@ -61,7 +74,7 @@ index-for-index with `candles`.
 claude mcp add --transport http aether http://localhost:8080/mcp
 ```
 
-Five tools: `list_symbols`, `get_state`, `get_chart`, `get_levels`,
+Six tools: `list_symbols`, `get_state`, `get_chart`, `get_levels`, `get_forecast`,
 `annotate`. `get_state` answers "what is BTC doing?" in one call and returns
 a `narrative` field the model can quote. `annotate` draws on the chart the
 human is looking at — the mark appears within a frame, over SSE, with the

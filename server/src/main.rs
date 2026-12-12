@@ -59,6 +59,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     tokio::spawn(ingest_loop(hub.clone(), tick_rx));
+    tokio::spawn(seed_calibration(hub.clone()));
 
     // ---- http ------------------------------------------------------------
     let static_dir = cfg.static_dir.clone();
@@ -71,6 +72,9 @@ async fn main() -> anyhow::Result<()> {
         .route("/v1/chart/{slug}", get(api::rest::chart))
         .route("/v1/chart/{slug}/state", get(api::rest::chart_state))
         .route("/v1/chart/{slug}/levels", get(api::rest::levels_only))
+        .route("/v1/horizon/{slug}", get(api::horizon::horizon))
+        .route("/v1/horizon/{slug}/condition", axum::routing::post(api::horizon::condition))
+        .route("/v1/horizon/{slug}/calibration", get(api::horizon::calibration))
         .route("/v1/stream/{slug}", get(api::sse::stream_symbol))
         .route("/v1/events", get(api::sse::stream_events))
         .route(
@@ -165,11 +169,16 @@ async fn ingest_loop(hub: Arc<Hub>, mut rx: mpsc::Receiver<Tick>) {
 
         let bin = hub.tx.receiver_count() > 0;
         let js = hub.tx_json.receiver_count() > 0;
-        if !bin && !js {
-            continue; // nobody watching: skip serialisation entirely
-        }
+        // Note: we do NOT skip the loop when nobody is listening, because
+        // calibration has to settle whether or not anyone is watching.
+        // Serialisation is what gets skipped, which is the expensive part.
 
         for ev in scratch.iter() {
+            // A closed bar may make a parked forecast due. Cheap: a lock and
+            // a comparison when nothing is due, which is almost always.
+            if let Ev::BarClose { sym, tf, bar } = ev {
+                hub.settle_horizon(*sym, *tf, bar);
+            }
             let seq = hub.next_seq();
             if bin {
                 let frame = match ev {
@@ -212,4 +221,47 @@ fn json_event(ev: &Ev) -> Option<JsonEv> {
             tf.label(), bar.t, bar.o, bar.h, bar.l, bar.c, bar.v
         ),
     })
+}
+
+/// Walk each symbol's history, forecasting from anchors along it and scoring
+/// each against a bar it did not see.
+///
+/// This is why the coverage number is real at the start of a demo instead of
+/// zero. It runs on a blocking thread because it is a few hundred
+/// milliseconds of pure arithmetic per symbol, and the ingest loop should not
+/// feel it.
+async fn seed_calibration(hub: Arc<Hub>) {
+    use engine::horizon::Params;
+    let n = hub.names.len();
+    tokio::task::spawn_blocking(move || {
+        let t0 = std::time::Instant::now();
+        let mut total = 0usize;
+        // Two timeframes: enough to make the number meaningful on the ones
+        // anyone will look at, without spending a second of boot on the
+        // five nobody opens first.
+        // All three models, so switching between them in the panel shows a
+        // real scored comparison rather than "no data" next to two numbers.
+        // The normal-returns model is in there precisely because it is the
+        // weakest: a calibration readout that only ever scores the model we
+        // like is decoration.
+        for tf in [Tf::M1, Tf::M15] {
+            for model in engine::horizon::Model::ALL {
+                for sym in 0..n as u16 {
+                    total += hub.seed_calibration(
+                        sym,
+                        tf,
+                        Params { model, ..Params::default() },
+                        120,
+                    );
+                }
+            }
+        }
+        tracing::info!(
+            forecasts = total,
+            ms = t0.elapsed().as_millis() as u64,
+            "calibration seeded from history"
+        );
+    })
+    .await
+    .ok();
 }

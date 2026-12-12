@@ -1,5 +1,6 @@
 import { Series } from '../series';
 import { Line } from '../indicators';
+import type { Cloud, Forecast } from '../horizon';
 
 export interface Theme {
   bg: string; grid: string; text: string; dim: string;
@@ -102,12 +103,22 @@ export function drawGrid(
   ctx.textBaseline = 'top';
   ctx.beginPath();
   for (let i = Math.ceil(v.i0 / rawStep) * rawStep; i < v.i0 + v.span; i += rawStep) {
-    if (i < 0 || i >= s.len) continue;
+    if (i < 0) continue;
+    // Past the last bar the axis is extrapolated, so the forecast region
+    // reads as time rather than as blank space. Dimmed, because those
+    // timestamps have not happened.
+    const future = i >= s.len;
+    const t = future ? s.t[s.len - 1] + (i - (s.len - 1)) * tfMs : s.t[i];
+    if (!isFinite(t)) continue;
     const x = Math.round(idxToX(i, g, v)) + 0.5;
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, bottomY(g));
-    ctx.fillText(fmtTime(s.t[i], spanMs), x, bottomY(g) + 7);
+    if (!future) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, bottomY(g));
+    }
+    ctx.fillStyle = future ? '#4a5162' : THEME.dim;
+    ctx.fillText(fmtTime(t, spanMs), x, bottomY(g) + 7);
   }
+  ctx.fillStyle = THEME.dim;
   ctx.stroke();
 
   ctx.strokeStyle = '#242833';
@@ -717,4 +728,147 @@ function bubble(ctx: CanvasRenderingContext2D, g: Geom, x: number, y: number, a:
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   lines.forEach((l, i) => ctx.fillText(l, bx + 8, by + 6 + i * lh));
+}
+
+// ---------------------------------------------------------------------------
+// Horizon — the forward half of the chart
+// ---------------------------------------------------------------------------
+
+/**
+ * The probability cloud, the quantile bands and three ghost paths, drawn to
+ * the right of the last candle.
+ *
+ * Everything is positioned by index, not by pixel: forward step `k` sits at
+ * index `len - 1 + k`, so the cloud zooms and pans with the candles and
+ * stays glued to the bar it was computed from. The view already leaves empty
+ * space on the right — `clampView` allows the viewport past the last bar
+ * precisely so there is somewhere for this to go.
+ */
+export function drawHorizon(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series,
+  fc: Forecast | null, cloud: Cloud | null,
+) {
+  if (!fc || s.len === 0) return;
+  const steps = fc.steps;
+  if (steps < 1) return;
+
+  // The forecast was computed from a particular bar. If the series has moved
+  // on, slide the whole thing to stay on that bar rather than drifting.
+  let anchor = s.len - 1;
+  if (fc.origin_t) {
+    const i = s.indexAt(fc.origin_t);
+    if (i >= 0 && i < s.len && Math.abs(s.t[i] - fc.origin_t) < 1) anchor = i;
+  }
+  const x0 = idxToX(anchor, g, v);
+  const x1 = idxToX(anchor + steps, g, v);
+  if (x1 < 0 || x0 > g.plotW) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, g.plotW, g.plotH);
+  ctx.clip();
+
+  // --- the cloud --------------------------------------------------------
+  const img = cloud?.render();
+  const d = fc.density;
+  if (img && d && isFinite(d.lo) && isFinite(d.hi) && d.hi > d.lo) {
+    const yTop = priceToY(d.hi, g, v);
+    const yBot = priceToY(d.lo, g, v);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, x0, yTop, Math.max(1, x1 - x0), Math.max(1, yBot - yTop));
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // --- quantile bands ---------------------------------------------------
+  // The bands are what a human actually reads off the chart; the cloud is
+  // the texture behind them.
+  const q = fc.quantiles;
+  if (q?.p10?.length === steps) {
+    bandFill(ctx, g, v, anchor, fc.origin, q.p10, q.p90, 'rgba(108,140,255,0.10)');
+    bandFill(ctx, g, v, anchor, fc.origin, q.p25, q.p75, 'rgba(108,140,255,0.14)');
+    for (const [arr, w, alpha] of [
+      [q.p10, 1, 0.45], [q.p90, 1, 0.45],
+      [q.p25, 1, 0.3], [q.p75, 1, 0.3],
+    ] as [number[], number, number][]) {
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = THEME.accent;
+      ctx.lineWidth = w;
+      fwdPath(ctx, g, v, anchor, fc.origin, arr);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // --- ghost paths ------------------------------------------------------
+  // Real simulated draws, not averages: an averaged path is smooth in a way
+  // no price series has ever been and reads as fake immediately.
+  for (const gh of fc.ghosts ?? []) {
+    ctx.strokeStyle =
+      gh.label === 'bull' ? THEME.up : gh.label === 'bear' ? THEME.down : '#9aa3b8';
+    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 1;
+    fwdPath(ctx, g, v, anchor, fc.origin, gh.path);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // --- median, drawn last so it sits on top -----------------------------
+  if (q?.p50?.length === steps) {
+    ctx.strokeStyle = '#c9d4ff';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 4]);
+    fwdPath(ctx, g, v, anchor, fc.origin, q.p50);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1;
+  }
+
+  ctx.restore();
+
+  // --- the "now" divider ------------------------------------------------
+  if (x0 >= 0 && x0 <= g.plotW) {
+    ctx.strokeStyle = '#39405a';
+    ctx.beginPath();
+    ctx.moveTo(Math.round(x0) + 0.5, 0);
+    ctx.lineTo(Math.round(x0) + 0.5, g.plotH);
+    ctx.stroke();
+  }
+}
+
+function fwdPath(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View,
+  anchor: number, origin: number, arr: number[],
+) {
+  ctx.beginPath();
+  ctx.moveTo(idxToX(anchor, g, v), priceToY(origin, g, v));
+  // One point per pixel column at most: a 240-step horizon on a narrow pane
+  // is not worth 240 segments.
+  const step = Math.max(1, Math.floor(arr.length / Math.max(1, g.plotW)));
+  for (let k = 0; k < arr.length; k += step) {
+    ctx.lineTo(idxToX(anchor + k + 1, g, v), priceToY(arr[k], g, v));
+  }
+  const last = arr.length - 1;
+  ctx.lineTo(idxToX(anchor + last + 1, g, v), priceToY(arr[last], g, v));
+}
+
+function bandFill(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View,
+  anchor: number, origin: number, lo: number[], hi: number[], fill: string,
+) {
+  if (!lo?.length || lo.length !== hi.length) return;
+  const step = Math.max(1, Math.floor(lo.length / Math.max(1, g.plotW)));
+  ctx.beginPath();
+  ctx.moveTo(idxToX(anchor, g, v), priceToY(origin, g, v));
+  for (let k = 0; k < hi.length; k += step) {
+    ctx.lineTo(idxToX(anchor + k + 1, g, v), priceToY(hi[k], g, v));
+  }
+  ctx.lineTo(idxToX(anchor + hi.length, g, v), priceToY(hi[hi.length - 1], g, v));
+  for (let k = lo.length - 1; k >= 0; k -= step) {
+    ctx.lineTo(idxToX(anchor + k + 1, g, v), priceToY(lo[k], g, v));
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
 }

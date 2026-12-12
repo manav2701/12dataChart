@@ -7,3 +7,6 @@ fixtures/*.json
 
 # build cache
 web/tsconfig.tsbuildinfo
+
+# scratch API dumps from debugging sessions
+/*.json
