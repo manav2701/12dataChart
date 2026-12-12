@@ -67,6 +67,23 @@ web/lib/render        rAF engine + canvas layers
 
 See ARCHITECTURE.md for the full plan.
 
+## Deploy
+
+flyctl v0.5.29 is installed but winget has not put it on PATH yet. Either open
+a new terminal, or call it directly:
+
+```
+$fly = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Fly-io.flyctl_Microsoft.Winget.Source_8wekyb3d8bbwe\flyctl.exe"
+& $fly auth login
+& $fly launch --no-deploy --name aether --region bom
+& $fly secrets set TD_API_KEY=...
+& $fly deploy
+```
+
+Fly builds the Dockerfile remotely, so the local Docker failure does not matter.
+`fly.toml` pins one machine in `bom`: in-memory state plus a single upstream
+socket means autoscaling would break both.
+
 ## Note on this machine
 
 Windows Application Control blocks cargo from executing build scripts, so the
