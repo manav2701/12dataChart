@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Series } from '../lib/series';
 import { ChartEngine, Stats } from '../lib/render/engine';
 import { Feed, Status, apiBase } from '../lib/transport';
@@ -9,6 +9,8 @@ import { PRESETS, parseSpec } from '../lib/indicators';
 import { AgentChannel, StateSummary } from '../lib/agentfeed';
 import { Anno } from '../lib/render/layers';
 import StatePanel from './StatePanel';
+import ChatPanel from './ChatPanel';
+import { ViewCmd, resolve } from '../lib/viewcmd';
 import HorizonPanel from './HorizonPanel';
 import { Forecast, fetchConditional, fetchForecast } from '../lib/horizon';
 
@@ -38,7 +40,9 @@ export default function Chart() {
    * buried Market State 800px below the fold, where nobody scrolled to find
    * it, so they take turns instead.
    */
-  const [tab, setTab] = useState<'horizon' | 'state'>('horizon');
+  const [tab, setTab] = useState<'chat' | 'horizon' | 'state'>('chat');
+  /** A line explaining a change the user did not make themselves. */
+  const [toast, setToast] = useState<string | null>(null);
   const [hzOn, setHzOn] = useState(true);
   const [hzModel, setHzModel] = useState('filtered_bootstrap');
   const [hzSteps, setHzSteps] = useState(60);
@@ -79,6 +83,10 @@ export default function Chart() {
       onAnnos: (list: Anno[]) => { engine.setAnnos(list); setAnnos(list.length); },
       onAnno: (a: Anno) => { engine.addAnno(a); setAnnos(engine.annoCount); },
       onState: setState,
+      // Routed through a ref because this closure is created once and the
+      // handler needs the symbol, interval and indicator set as they are
+      // *now*, not as they were when the channel opened.
+      onView: (c: ViewCmd) => applyRef.current([c]),
     });
     agentRef.current = agent;
     agent.subscribe(symbol, tf);
@@ -109,6 +117,69 @@ export default function Chart() {
     setState(null);
     agentRef.current?.subscribe(symbol, tf);
   }, [symbol, tf]);
+
+  /**
+   * Apply a view command.
+   *
+   * Three sources land here — the chat reply, the SSE broadcast of that
+   * same reply, and whatever another agent sent — and every operation is
+   * idempotent, so applying one twice is a no-op rather than a bug.
+   */
+  const applyCommands = useCallback(
+    (cmds: ViewCmd[], fallbackNote?: string) => {
+      for (const c of cmds) {
+        const a = resolve(c, { symbol, interval: tf, indicators: active });
+        if (a.symbol) setSymbol(a.symbol);
+        if (a.interval) setTf(a.interval);
+        if (a.indicators) setActive(a.indicators);
+        if (a.horizonOn !== undefined) setHzOn(a.horizonOn);
+        if (a.horizonSteps) setHzSteps(a.horizonSteps);
+        if (a.horizonModel) setHzModel(a.horizonModel);
+        if (a.condition !== undefined) setCondLevel(a.condition);
+
+        if (a.view) {
+          const v = a.view;
+          // A symbol or interval change throws the series away and
+          // refetches, so a window asked for in the same breath has
+          // nothing to land on yet. Retry briefly rather than guess a
+          // delay: "BTC 5 minute, last two hours" is one sentence to the
+          // person saying it and must behave like one.
+          let tries = a.symbol || a.interval ? 24 : 1;
+          const run = () => {
+            const e = engineRef.current;
+            const s = seriesRef.current;
+            if (!e || !s) return;
+            if (tries > 1 && s.len < 30) {
+              tries -= 1;
+              setTimeout(run, 120);
+              return;
+            }
+            if (v.kind === 'reset') e.resetView();
+            else if (v.kind === 'last') e.showLast(v.ms);
+            else e.showRange(v.from, v.to);
+          };
+          run();
+        }
+
+        const note = a.note ?? fallbackNote;
+        if (note) setToast(note);
+      }
+    },
+    [symbol, tf, active],
+  );
+
+  const applyRef = useRef(applyCommands);
+  useEffect(() => {
+    applyRef.current = applyCommands;
+  }, [applyCommands]);
+
+  // A note about a change the user did not make clears itself; it is a
+  // caption, not a dialog.
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   // Horizon. Polled rather than streamed: it is a derived view that is
   // recomputed on bar close, and asking for it once a second is both simpler
@@ -229,19 +300,30 @@ export default function Chart() {
       </header>
 
       <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-        <div ref={hostRef} style={{ position: 'relative', flex: 1, minWidth: 0 }} />
+        <div ref={hostRef} style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+          {toast && (
+            <div className="toast" onClick={() => setToast(null)}>
+              {toast}
+            </div>
+          )}
+        </div>
         {rail && (
           <aside className="rail">
             <div className="tabs">
+              <button data-on={tab === 'chat'} onClick={() => setTab('chat')}>
+                Ask
+              </button>
               <button data-on={tab === 'horizon'} onClick={() => setTab('horizon')}>
                 Horizon
               </button>
               <button data-on={tab === 'state'} onClick={() => setTab('state')}>
-                Market state
+                State
               </button>
             </div>
 
-            {tab === 'horizon' ? (
+            {tab === 'chat' ? (
+              <ChatPanel symbol={symbol} interval={tf} onCommands={applyCommands} />
+            ) : tab === 'horizon' ? (
               <>
                 <HorizonPanel
                   fc={fc}

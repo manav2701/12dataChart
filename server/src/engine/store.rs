@@ -2,6 +2,7 @@ use crate::model::{Bar, Tf, Tick};
 use super::aggregator::{Aggregator, Ev};
 use super::annotations::{AnnoStore, Annotation, Annotations, NewAnnotation};
 use super::horizon::Params;
+use super::view::ViewCmd;
 use super::horizon_store::HorizonSlot;
 use super::state::MarketState;
 use bytes::Bytes;
@@ -128,6 +129,27 @@ impl Hub {
             }));
         }
         Ok(a)
+    }
+
+    /// Broadcast a view command to every browser watching this symbol.
+    ///
+    /// The Hub stores nothing: a view is whatever each client is currently
+    /// showing, and two people looking at the same symbol are allowed to
+    /// disagree about it. The command is an event, not state — which also
+    /// means a client that connects later is not retroactively yanked to
+    /// someone else's zoom level.
+    pub fn push_view(&self, sym: u16, cmd: &ViewCmd) -> Result<(), &'static str> {
+        if cmd.is_empty() {
+            return Err("that command would not change anything");
+        }
+        let body = serde_json::to_string(cmd).map_err(|_| "could not encode the command")?;
+        let _ = self.tx_json.send(Arc::new(JsonEv {
+            sym,
+            tf: None,
+            kind: "view",
+            body,
+        }));
+        Ok(())
     }
 
     pub fn annotations(&self, sym: u16) -> Vec<Annotation> {

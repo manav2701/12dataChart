@@ -92,8 +92,20 @@ async fn main() -> anyhow::Result<()> {
         .route("/openapi.json", get(api::rest::openapi))
         .route("/llms.txt", get(api::rest::llms_txt))
         .route("/mcp", axum::routing::post(api::mcp::handler))
+        .route(
+            "/v1/view/{slug}",
+            axum::routing::post(api::chat::post_view),
+        )
         .route("/ws", get(api::ws_human::handler))
         .with_state(hub.clone())
+        // The chat agent needs the config too (the API key and which model
+        // to call), so it carries its own state and is merged in rather
+        // than widening every other handler's extractor.
+        .merge(
+            Router::new()
+                .route("/v1/chat", axum::routing::post(api::chat::chat))
+                .with_state((hub.clone(), Arc::new(cfg.clone()))),
+        )
         .fallback_service(serve)
         .layer(CorsLayer::permissive());
 

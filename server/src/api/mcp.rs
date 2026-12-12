@@ -15,6 +15,7 @@ use crate::engine::annotations::NewAnnotation;
 use crate::engine::horizon::{terminal_stats, Condition, Model, Params};
 use crate::engine::indicators::Ind;
 use crate::engine::store::now_ms;
+use crate::engine::view::ViewCmd;
 use crate::engine::Hub;
 use crate::model::Tf;
 use axum::extract::State;
@@ -132,7 +133,14 @@ fn interval_schema() -> Value {
     })
 }
 
-fn tools(hub: &Hub) -> Vec<Value> {
+/// The tool registry.
+///
+/// Public because the in-app chat agent runs on exactly these definitions,
+/// translated to OpenAI function-calling shape. There is one set of tools
+/// and three things that call it — MCP clients like Claude Desktop, the
+/// chat panel in the page, and anything speaking plain HTTP — rather than a
+/// chatbot with its own private idea of what the chart can do.
+pub(crate) fn tools(hub: &Hub) -> Vec<Value> {
     vec![
         json!({
             "name": "list_symbols",
@@ -205,6 +213,48 @@ fn tools(hub: &Hub) -> Vec<Value> {
             }
         }),
         json!({
+            "name": "set_view",
+            "description": "Change what the human is looking at: symbol, interval, indicators, the span of history on screen, and the forecast. Every field is optional — send only what should change. The chart updates live for everyone watching that symbol. Use this whenever the person asks to see something, rather than describing what they would see.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "symbol": sym_schema(hub),
+                    "interval": interval_schema(),
+                    "indicators": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Replace the whole indicator set. Grammar: ema20, sma50, rsi14, atr14, bb20_2 (Bollinger, 20-period 2-sigma), macd12_26_9, vwap. An empty array clears them."
+                    },
+                    "add": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Add these to whatever is already shown, same grammar as `indicators`."
+                    },
+                    "remove": { "type": "array", "items": { "type": "string" } },
+                    "last_ms": {
+                        "type": "integer",
+                        "description": "Show the most recent N milliseconds of history. Prefer this over from/to: 7200000 is 'the last two hours'."
+                    },
+                    "from": { "type": "integer", "description": "Window start, epoch milliseconds." },
+                    "to": { "type": "integer", "description": "Window end, epoch milliseconds." },
+                    "reset": { "type": "boolean", "description": "Snap back to the live edge at the default zoom." },
+                    "horizon": {
+                        "type": "object",
+                        "description": "The forward forecast cloud.",
+                        "properties": {
+                            "on": { "type": "boolean" },
+                            "steps": { "type": "integer", "minimum": 5, "maximum": 480 },
+                            "model": { "type": "string", "enum": ["filtered_bootstrap", "block_bootstrap", "gbm_ewma"] },
+                            "touches_above": { "type": "number", "description": "Condition the cloud on price reaching this level or higher." },
+                            "touches_below": { "type": "number" },
+                            "clear_condition": { "type": "boolean" }
+                        }
+                    },
+                    "note": { "type": "string", "description": "One short line shown on the chart saying what you changed and why." }
+                }
+            }
+        }),
+        json!({
             "name": "annotate",
             "description": "Draw on the chart the human is watching. Your mark, your text and your name appear on their screen immediately, pinned to the time and price you give. Use it to show where you saw something rather than only describing it. Keep text under about 20 words.",
             "inputSchema": {
@@ -251,7 +301,7 @@ fn arg_usize(args: &Value, key: &str, default: usize, lo: usize, hi: usize) -> u
     args.get(key).and_then(Value::as_u64).map(|v| v as usize).unwrap_or(default).clamp(lo, hi)
 }
 
-fn call(hub: &Hub, name: &str, args: &Value) -> Result<Value, String> {
+pub(crate) fn call(hub: &Hub, name: &str, args: &Value) -> Result<Value, String> {
     match name {
         "list_symbols" => {
             let list: Vec<Value> = hub
@@ -453,6 +503,22 @@ oldest first, t in unix milliseconds. Latest close {}.",
                 "drivers": crate::api::horizon::drivers_for(hub, id, &f),
             });
             Ok(two_part(prose, &data))
+        }
+
+        "set_view" => {
+            let (id, name) = arg_sym(hub, args)?;
+            let mut cmd: ViewCmd = serde_json::from_value(args.clone())
+                .map_err(|e| format!("could not read that view command: {e}"))?;
+            // `symbol` arrives as a slug and leaves as a display name, so
+            // the browser does not have to know about slugs.
+            cmd.symbol = Some(name.clone());
+            cmd.sanitise();
+            hub.push_view(id, &cmd)?;
+            Ok(text(format!(
+                "Done — {} is now showing {}. The change is live on every chart open on that symbol.",
+                name,
+                cmd.summary()
+            )))
         }
 
         "annotate" => {

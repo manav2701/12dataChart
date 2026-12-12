@@ -1,3 +1,4 @@
+pub mod chat;
 pub mod horizon;
 pub mod mcp;
 pub mod proto;

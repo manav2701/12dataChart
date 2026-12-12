@@ -40,6 +40,25 @@ reported whether or not it flatters the model. Clicking a support or
 resistance level conditions the whole cloud on reaching it, by keeping the
 paths that do.
 
+**Ask** is a chat panel that drives the chart. "Show me the 5 minute with
+RSI", "the last two hours", "what if it hits 103000" — typed or spoken. It
+runs on the same tool registry as the MCP server, so the panel in the page
+and Claude Desktop are two clients of one surface. Every line goes to a
+deterministic parser first and only reaches the language model if that
+parser could not account for it, which means the common instructions are
+answered in **0ms with no network call** and the demo survives losing the
+wifi.
+
+Because view commands go out over the same broadcast channel as bar closes,
+anything can drive the chart:
+
+```
+curl -X POST localhost:8080/v1/view/BTC-USD -H 'content-type: application/json' \
+  -d '{"interval":"15min","indicators":["ema20","bb20_2"],"last_ms":86400000}'
+```
+
+and the browser follows, live.
+
 ## Endpoints
 
 | | |
@@ -54,6 +73,8 @@ paths that do.
 | `GET /v1/horizon/{slug}?interval=1min&steps=60&model=filtered_bootstrap` | the forward distribution: quantile bands, density grid, ghost paths, calibration |
 | `POST /v1/horizon/{slug}/condition` | the same, conditional on a scenario — `touches_above`, `stays_below`, `ends_above`, `within`, … |
 | `GET /v1/horizon/{slug}/calibration?interval=1min` | how often this model's 80% band has actually contained the price, per model |
+| `POST /v1/chat` | ask in English; replies, and returns the view changes it made |
+| `POST /v1/view/{slug}` | drive the chart directly — symbol, interval, indicators, window, forecast |
 | `POST /v1/annotations` | draw on the chart the human is watching |
 | `GET`/`DELETE /v1/annotations/{slug}` | list, or clear |
 | `DELETE /v1/annotations/{slug}/{id}` | retract one |
@@ -74,7 +95,7 @@ index-for-index with `candles`.
 claude mcp add --transport http aether http://localhost:8080/mcp
 ```
 
-Six tools: `list_symbols`, `get_state`, `get_chart`, `get_levels`, `get_forecast`,
+Seven tools: `list_symbols`, `get_state`, `get_chart`, `get_levels`, `get_forecast`, `set_view`,
 `annotate`. `get_state` answers "what is BTC doing?" in one call and returns
 a `narrative` field the model can quote. `annotate` draws on the chart the
 human is looking at — the mark appears within a frame, over SSE, with the

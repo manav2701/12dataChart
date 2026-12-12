@@ -160,6 +160,40 @@ export class ChartEngine {
   }
 
   /**
+   * Show the most recent `ms` of history.
+   *
+   * The caller asks in time because that is how people think — "the last
+   * two hours" — while the view is indexed in bars, because that is how
+   * the renderer thinks. Converting here keeps both honest: a gap in the
+   * data means two hours is fewer than 120 one-minute bars, and a binary
+   * search over the timestamps gets that right where arithmetic would not.
+   */
+  showLast(ms: number) {
+    const s = this.series;
+    if (s.len === 0 || !(ms > 0)) return;
+    const end = s.t[s.len - 1];
+    const i0 = Math.max(0, s.indexAt(end - ms));
+    this.v.span = Math.max(20, s.len - i0);
+    this.v.i0 = Math.max(0, s.len - this.v.span + this.room());
+    this.follow = true;
+    this.invalidate(true);
+  }
+
+  /** An absolute window, both ends in epoch milliseconds. */
+  showRange(from: number, to: number) {
+    const s = this.series;
+    if (s.len === 0) return;
+    const a = Math.max(0, s.indexAt(Math.min(from, to)));
+    const b = Math.min(s.len - 1, s.indexAt(Math.max(from, to)));
+    if (b <= a) return;
+    this.v.span = Math.max(20, b - a + 1);
+    this.v.i0 = a;
+    this.follow = false;
+    this.clampView();
+    this.invalidate(true);
+  }
+
+  /**
    * How much empty space to keep to the right of the last candle.
    *
    * A forecast drawn past the right edge is a forecast nobody sees, so the

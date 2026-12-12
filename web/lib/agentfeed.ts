@@ -12,6 +12,7 @@
 
 import { Anno } from './render/layers';
 import { apiBase } from './transport';
+import { ViewCmd } from './viewcmd';
 
 export interface StateSummary {
   symbol: string;
@@ -32,6 +33,12 @@ export interface AgentHandlers {
   onAnnos: (list: Anno[]) => void;
   onAnno: (a: Anno) => void;
   onState: (s: StateSummary | null) => void;
+  /**
+   * Someone drove the chart. Could be this tab's own chat message coming
+   * back around, another tab, Claude Desktop over MCP, or a curl on the
+   * podium — the browser cannot tell and does not need to.
+   */
+  onView: (cmd: ViewCmd) => void;
 }
 
 export class AgentChannel {
@@ -70,6 +77,12 @@ export class AgentChannel {
     es.addEventListener('annotation', (e) => {
       try {
         this.h.onAnno(JSON.parse((e as MessageEvent).data));
+      } catch {}
+    });
+
+    es.addEventListener('view', (e) => {
+      try {
+        this.h.onView(JSON.parse((e as MessageEvent).data));
       } catch {}
     });
 

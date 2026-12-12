@@ -4,9 +4,11 @@ pub mod calibration;
 pub mod horizon;
 pub mod horizon_store;
 pub mod indicators;
+pub mod intent;
 pub mod levels;
 pub mod ring;
 pub mod state;
+pub mod view;
 pub mod store;
 
 pub use store::Hub;

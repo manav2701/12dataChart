@@ -7,6 +7,17 @@ pub struct Config {
     pub feed: FeedKind,
     /// Synthetic 1-minute history generated at boot when there is no API key.
     pub synth_history_bars: usize,
+    /// The chat brain. Absent is a supported state, not a broken one: the
+    /// deterministic parser answers every common instruction without it.
+    pub llm_key: Option<String>,
+    /// Any OpenAI-compatible chat-completions endpoint. Groq by default
+    /// because it is fast enough that a spoken question feels answered
+    /// rather than processed; swap the base and the model for Anthropic,
+    /// OpenAI, or anything local, without touching the code.
+    pub llm_base: String,
+    pub llm_model: String,
+    /// Server-side speech to text, same provider.
+    pub stt_model: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,6 +46,16 @@ impl Config {
                 .filter(|s| !s.is_empty())
                 .collect(),
             feed,
+            llm_key: std::env::var("LLM_API_KEY")
+                .or_else(|_| std::env::var("GROQ_API_KEY"))
+                .ok()
+                .filter(|k| !k.trim().is_empty()),
+            llm_base: std::env::var("LLM_BASE")
+                .unwrap_or_else(|_| "https://api.groq.com/openai/v1".into()),
+            llm_model: std::env::var("LLM_MODEL")
+                .unwrap_or_else(|_| "llama-3.3-70b-versatile".into()),
+            stt_model: std::env::var("STT_MODEL")
+                .unwrap_or_else(|_| "whisper-large-v3-turbo".into()),
             synth_history_bars: env("SYNTH_HISTORY")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(120_000),
