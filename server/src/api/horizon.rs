@@ -216,9 +216,9 @@ pub fn drivers_for(hub: &Hub, sym: u16, f: &Forecast) -> Vec<String> {
         v.push(format!("trend {} ({:.2})", st.trend.direction, st.trend.strength));
         if st.volatility.percentile.is_finite() {
             v.push(format!(
-                "volatility {} at the {}th percentile",
+                "volatility {} at the {} percentile",
                 st.volatility.direction,
-                (st.volatility.percentile * 100.0).round() as i64
+                crate::engine::state::ordinal((st.volatility.percentile * 100.0).round() as i64)
             ));
         }
         v.push(format!("regime {}", st.regime));

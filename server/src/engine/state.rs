@@ -288,11 +288,11 @@ impl MarketState {
 
         if self.volatility.percentile.is_finite() {
             s.push_str(&format!(
-                " Volatility is {} and {}, ATR {:.2}% of price, {}th percentile of this window.",
+                " Volatility is {} and {}, ATR {:.2}% of price, {} percentile of this window.",
                 vol_word(self.volatility.percentile),
                 self.volatility.direction,
                 self.volatility.atr_pct,
-                (self.volatility.percentile * 100.0).round() as i64
+                ordinal((self.volatility.percentile * 100.0).round() as i64)
             ));
         }
 
@@ -341,6 +341,19 @@ impl MarketState {
     }
 }
 
+/// "1st", "2nd", "3rd", "11th". Said out loud in a narrative an agent
+/// reads back to a person, so "1th percentile" is not good enough.
+pub fn ordinal(n: i64) -> String {
+    let suffix = match (n % 100, n % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
+}
+
 fn vol_word(p: f64) -> &'static str {
     if p > 0.85 { "high" } else if p > 0.6 { "elevated" } else if p < 0.15 { "very low" } else if p < 0.4 { "low" } else { "average" }
 }
@@ -360,6 +373,26 @@ fn fmt(x: f64) -> String {
         format!("{x:.4}")
     } else {
         format!("{x:.6}")
+    }
+}
+
+#[cfg(test)]
+mod ordinal_tests {
+    use super::ordinal;
+
+    #[test]
+    fn ordinals_read_correctly() {
+        let got: Vec<String> = [0, 1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 100, 101, 111]
+            .iter()
+            .map(|n| ordinal(*n))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                "0th", "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd",
+                "23rd", "100th", "101st", "111th"
+            ]
+        );
     }
 }
 
