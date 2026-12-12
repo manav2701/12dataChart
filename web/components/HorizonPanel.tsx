@@ -11,7 +11,7 @@ import { Forecast } from '../lib/horizon';
  * forecast, so the number is given plainly, including when it is bad.
  */
 export default function HorizonPanel({
-  fc, model, onModel, steps, onSteps, enabled, onToggle,
+  fc, model, onModel, steps, onSteps, enabled, onToggle, ghosts, onGhosts,
 }: {
   fc: Forecast | null;
   model: string;
@@ -20,6 +20,8 @@ export default function HorizonPanel({
   onSteps: (n: number) => void;
   enabled: boolean;
   onToggle: () => void;
+  ghosts: boolean;
+  onGhosts: () => void;
 }) {
   return (
     <>
@@ -50,6 +52,13 @@ export default function HorizonPanel({
                 <option key={n} value={n}>{n} bars</option>
               ))}
             </select>
+            <button
+              data-on={ghosts}
+              onClick={onGhosts}
+              title="Draw three individual simulated paths through the cloud"
+            >
+              paths
+            </button>
           </div>
 
           {fc.condition && (

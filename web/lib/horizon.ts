@@ -136,6 +136,7 @@ export class Cloud {
     const { cols, rows } = this;
 
     for (let x = 0; x < cols; x++) {
+      const fade = 1 - 0.4 * (x / Math.max(1, cols - 1));
       for (let y = 0; y < rows; y++) {
         const src = x * rows + y;
         let v = cur[src];
@@ -152,7 +153,10 @@ export class Cloud {
         d[px] = LUT[o];
         d[px + 1] = LUT[o + 1];
         d[px + 2] = LUT[o + 2];
-        d[px + 3] = LUT[o + 3];
+        // Fade with distance into the future. The cone is already wider
+        // further out, but width alone reads as a shape; losing substance
+        // as well reads as losing confidence, which is the actual claim.
+        d[px + 3] = LUT[o + 3] * fade;
       }
     }
     this.ctx.putImageData(this.img, 0, 0);
@@ -227,31 +231,43 @@ const LUT = (() => {
   const t = new Uint8ClampedArray(LUT_N * 4);
   for (let i = 0; i < LUT_N; i++) {
     const v = i / (LUT_N - 1);
-    // gamma < 1 lifts the thin outer density so the cone's edges are
-    // visible instead of crushed to black.
-    const a = Math.pow(v, 0.55);
+    // Gamma above 1 now, not below. The old 0.55 lifted the sparse outer
+    // density so hard that the whole cone sat near full brightness and
+    // read as one glowing blob; 1.35 keeps the thin tails thin and lets
+    // the spine be the only bright part.
+    const a = Math.pow(v, 1.35);
     const c = ramp(a);
     t[i * 4] = c[0];
     t[i * 4 + 1] = c[1];
     t[i * 4 + 2] = c[2];
-    t[i * 4 + 3] = Math.round(Math.min(1, a) * 190);
+    // Peak opacity 0.42. The cloud is the texture behind the bands, not
+    // the subject: the grid and the price axis have to stay readable
+    // through it or the chart stops being a chart.
+    t[i * 4 + 3] = Math.round(Math.min(1, a) * 132);
   }
   return t;
 })();
 
 /**
- * Density → colour. Deep indigo where almost no path goes, through the
- * chart's accent blue, to a warm core where the paths pile up. Stays inside
- * the existing palette so the cloud reads as part of the chart rather than
- * as a heatmap pasted over it.
+ * Density → colour.
+ *
+ * One hue, low saturation, no warm core.
+ *
+ * The first version ran indigo → accent blue → warm cream and composited
+ * with `lighter`, which is how you draw a lens flare: additive blending
+ * over a dark chart turns any overlap into glow, and a second hue at the
+ * centre made it read as a heatmap pasted over the candles rather than
+ * part of them. Professional forecast charts — the Bank of England fan is
+ * the canonical one — are monochrome and let shape carry the information.
+ * So this is a single blue, lifting only in value, and it is drawn
+ * source-over like everything else on the canvas.
  */
 function ramp(a: number): [number, number, number] {
   const stops: [number, number, number, number][] = [
-    [0.0, 18, 22, 48],
-    [0.3, 44, 62, 140],
-    [0.6, 108, 140, 255],
-    [0.85, 180, 196, 255],
-    [1.0, 236, 232, 210],
+    [0.0, 46, 60, 104],
+    [0.45, 78, 104, 176],
+    [0.8, 126, 158, 228],
+    [1.0, 170, 196, 248],
   ];
   for (let i = 1; i < stops.length; i++) {
     if (a <= stops[i][0]) {
@@ -262,7 +278,7 @@ function ramp(a: number): [number, number, number] {
         [number, number, number];
     }
   }
-  return [236, 232, 210];
+  return [170, 196, 248];
 }
 
 export interface HorizonOpts {

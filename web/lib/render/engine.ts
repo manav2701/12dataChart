@@ -43,6 +43,7 @@ export class ChartEngine {
   private cloud: Cloud | null = null;
   /** Bars of empty space to hold open to the right, for the forecast. */
   private forward = 0;
+  private ghosts = false;
   private v: View = { i0: 0, span: 240, pMin: 0, pMax: 1 };
   private cross: Cross = { x: 0, y: 0, on: false };
 
@@ -131,6 +132,13 @@ export class ChartEngine {
 
   get forecast() {
     return this.fc;
+  }
+
+  /** Show individual simulated paths through the cloud. */
+  setGhosts(on: boolean) {
+    if (this.ghosts === on) return;
+    this.ghosts = on;
+    this.dirtyMain = true;
   }
 
   setAnnos(list: Anno[]) {
@@ -393,7 +401,7 @@ export class ChartEngine {
     if (this.dirtyMain) {
       drawCandles(this.mainc, this.g, this.v, s);
       drawOverlays(this.mainc, this.g, this.v, s, this.inds.lines);
-      drawHorizon(this.mainc, this.g, this.v, s, this.fc, this.cloud);
+      drawHorizon(this.mainc, this.g, this.v, s, this.fc, this.cloud, this.ghosts);
       this.dirtyMain = false;
     }
     if (this.dirtyFx) {

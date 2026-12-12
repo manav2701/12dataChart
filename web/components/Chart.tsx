@@ -47,6 +47,7 @@ export default function Chart() {
   const [hzOn, setHzOn] = useState(true);
   const [hzModel, setHzModel] = useState('filtered_bootstrap');
   const [hzSteps, setHzSteps] = useState(60);
+  const [hzGhosts, setHzGhosts] = useState(false);
   const [fc, setFc] = useState<Forecast | null>(null);
   /** A price level dragged on the chart, turning the cloud conditional. */
   const [condLevel, setCondLevel] = useState<number | null>(null);
@@ -173,6 +174,10 @@ export default function Chart() {
   useEffect(() => {
     applyRef.current = applyCommands;
   }, [applyCommands]);
+
+  useEffect(() => {
+    engineRef.current?.setGhosts(hzGhosts);
+  }, [hzGhosts]);
 
   // A note about a change the user did not make clears itself; it is a
   // caption, not a dialog.
@@ -337,6 +342,8 @@ export default function Chart() {
                   onSteps={setHzSteps}
                   enabled={hzOn}
                   onToggle={() => setHzOn((x) => !x)}
+                  ghosts={hzGhosts}
+                  onGhosts={() => setHzGhosts((x) => !x)}
                 />
                 {condLevel != null && (
                   <button className="wide" onClick={() => setCondLevel(null)}>

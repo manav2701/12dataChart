@@ -746,11 +746,12 @@ function bubble(ctx: CanvasRenderingContext2D, g: Geom, x: number, y: number, a:
  */
 export function drawHorizon(
   ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series,
-  fc: Forecast | null, cloud: Cloud | null,
+  fc: Forecast | null, cloud: Cloud | null, ghosts = false,
 ) {
   if (!fc || s.len === 0) return;
   const steps = fc.steps;
-  if (steps < 1) return;
+  const q = fc.quantiles;
+  if (steps < 1 || !q?.p10?.length) return;
 
   // The forecast was computed from a particular bar. If the series has moved
   // on, slide the whole thing to stay on that bar rather than drifting.
@@ -768,57 +769,81 @@ export function drawHorizon(
   ctx.rect(0, 0, g.plotW, g.plotH);
   ctx.clip();
 
-  // --- the cloud --------------------------------------------------------
+  // --- the cloud, inside a silhouette ----------------------------------
+  //
+  // The density grid is drawn clipped to the p10-p90 envelope rather than
+  // loose. Unclipped it faded out into the background on every side, which
+  // is what made it read as a blob: there was no edge anywhere, so nothing
+  // about it looked chosen. Clipped, it has the same shape as the band it
+  // belongs to, and the texture inside says where the paths actually went.
   const img = cloud?.render();
   const d = fc.density;
   if (img && d && isFinite(d.lo) && isFinite(d.hi) && d.hi > d.lo) {
+    ctx.save();
+    envelope(ctx, g, v, anchor, fc.origin, q.p10, q.p90);
+    ctx.clip();
     const yTop = priceToY(d.hi, g, v);
     const yBot = priceToY(d.lo, g, v);
-    ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, x0, yTop, Math.max(1, x1 - x0), Math.max(1, yBot - yTop));
-    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
   }
 
-  // --- quantile bands ---------------------------------------------------
-  // The bands are what a human actually reads off the chart; the cloud is
-  // the texture behind them.
-  const q = fc.quantiles;
-  if (q?.p10?.length === steps) {
-    bandFill(ctx, g, v, anchor, fc.origin, q.p10, q.p90, 'rgba(108,140,255,0.10)');
-    bandFill(ctx, g, v, anchor, fc.origin, q.p25, q.p75, 'rgba(108,140,255,0.14)');
-    for (const [arr, w, alpha] of [
-      [q.p10, 1, 0.45], [q.p90, 1, 0.45],
-      [q.p25, 1, 0.3], [q.p75, 1, 0.3],
-    ] as [number[], number, number][]) {
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = THEME.accent;
-      ctx.lineWidth = w;
-      fwdPath(ctx, g, v, anchor, fc.origin, arr);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
+  // --- fan bands --------------------------------------------------------
+  // Flat fills at two widths. The Bank of England inflation fan has been
+  // the reference for this for thirty years for a reason: discrete bands
+  // of one hue are read correctly at a glance, and a continuous gradient
+  // is not.
+  bandFill(ctx, g, v, anchor, fc.origin, q.p10, q.p90, 'rgba(96,126,214,0.07)');
+  bandFill(ctx, g, v, anchor, fc.origin, q.p25, q.p75, 'rgba(96,126,214,0.09)');
 
-  // --- ghost paths ------------------------------------------------------
-  // Real simulated draws, not averages: an averaged path is smooth in a way
-  // no price series has ever been and reads as fake immediately.
-  for (const gh of fc.ghosts ?? []) {
+  // --- edges ------------------------------------------------------------
+  // The outer band gets a real line. An edge is what separates a diagram
+  // from a smudge, and it is also the thing a person traces with a finger
+  // when they want to know where 90% stops.
+  ctx.lineJoin = 'round';
+  for (const [arr, alpha, width] of [
+    [q.p10, 0.5, 1], [q.p90, 0.5, 1],
+    [q.p25, 0.26, 1], [q.p75, 0.26, 1],
+  ] as [number[], number, number][]) {
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#7e9ee4';
+    ctx.lineWidth = width;
+    fwdPath(ctx, g, v, anchor, fc.origin, arr);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // --- ghost paths, off by default --------------------------------------
+  //
+  // These are real simulated draws, not averages — an averaged path is
+  // smooth in a way no price series has ever been, and reads as fake
+  // immediately. But a jagged line crossing a smooth envelope is what
+  // turns a diagram into a scribble, and they wander outside the p10-p90
+  // band by construction, so they break the one clean silhouette the rest
+  // of this drawing works to establish.
+  //
+  // They stay, behind a toggle, because "these are actual paths, not a
+  // formula" is worth being able to show. They are just not the default
+  // state of a chart someone is trying to read.
+  for (const gh of (ghosts && fc.ghosts) || []) {
     ctx.strokeStyle =
-      gh.label === 'bull' ? THEME.up : gh.label === 'bear' ? THEME.down : '#9aa3b8';
-    ctx.globalAlpha = 0.5;
+      gh.label === 'bull' ? '#4f8f74' : gh.label === 'bear' ? '#9c5f68' : '#6b7488';
+    ctx.globalAlpha = 0.42;
     ctx.lineWidth = 1;
     fwdPath(ctx, g, v, anchor, fc.origin, gh.path);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
-  // --- median, drawn last so it sits on top -----------------------------
-  if (q?.p50?.length === steps) {
-    ctx.strokeStyle = '#c9d4ff';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([5, 4]);
+  // --- median, on top ---------------------------------------------------
+  if (q.p50?.length === steps) {
+    ctx.strokeStyle = '#c3d0ef';
+    ctx.lineWidth = 1.4;
+    // Dashed because it has not happened. A solid line through the future
+    // is the single easiest way to make a forecast look like a promise.
+    ctx.setLineDash([4, 4]);
     fwdPath(ctx, g, v, anchor, fc.origin, q.p50);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -829,12 +854,40 @@ export function drawHorizon(
 
   // --- the "now" divider ------------------------------------------------
   if (x0 >= 0 && x0 <= g.plotW) {
+    ctx.save();
     ctx.strokeStyle = '#39405a';
+    ctx.setLineDash([2, 3]);
     ctx.beginPath();
     ctx.moveTo(Math.round(x0) + 0.5, 0);
-    ctx.lineTo(Math.round(x0) + 0.5, g.plotH);
+    ctx.lineTo(Math.round(x0) + 0.5, bottomY(g));
     ctx.stroke();
+    ctx.restore();
   }
+}
+
+/**
+ * The closed region between two forecast quantiles, as a path. Used both
+ * to fill a band and to clip the density to it, so the two can never
+ * disagree about where the cone's edge is.
+ */
+function envelope(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View,
+  anchor: number, origin: number, lo: number[], hi: number[],
+) {
+  const step = Math.max(1, Math.floor(lo.length / Math.max(1, g.plotW)));
+  ctx.beginPath();
+  // Every band starts at the last close: at step zero the distribution is
+  // a point, and a cone that starts already open is a cone that is lying
+  // about what is known.
+  ctx.moveTo(idxToX(anchor, g, v), priceToY(origin, g, v));
+  for (let k = 0; k < hi.length; k += step) {
+    ctx.lineTo(idxToX(anchor + k + 1, g, v), priceToY(hi[k], g, v));
+  }
+  ctx.lineTo(idxToX(anchor + hi.length, g, v), priceToY(hi[hi.length - 1], g, v));
+  for (let k = lo.length - 1; k >= 0; k -= step) {
+    ctx.lineTo(idxToX(anchor + k + 1, g, v), priceToY(lo[k], g, v));
+  }
+  ctx.closePath();
 }
 
 function fwdPath(
@@ -858,17 +911,7 @@ function bandFill(
   anchor: number, origin: number, lo: number[], hi: number[], fill: string,
 ) {
   if (!lo?.length || lo.length !== hi.length) return;
-  const step = Math.max(1, Math.floor(lo.length / Math.max(1, g.plotW)));
-  ctx.beginPath();
-  ctx.moveTo(idxToX(anchor, g, v), priceToY(origin, g, v));
-  for (let k = 0; k < hi.length; k += step) {
-    ctx.lineTo(idxToX(anchor + k + 1, g, v), priceToY(hi[k], g, v));
-  }
-  ctx.lineTo(idxToX(anchor + hi.length, g, v), priceToY(hi[hi.length - 1], g, v));
-  for (let k = lo.length - 1; k >= 0; k -= step) {
-    ctx.lineTo(idxToX(anchor + k + 1, g, v), priceToY(lo[k], g, v));
-  }
-  ctx.closePath();
+  envelope(ctx, g, v, anchor, origin, lo, hi);
   ctx.fillStyle = fill;
   ctx.fill();
 }
