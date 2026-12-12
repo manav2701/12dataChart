@@ -59,7 +59,41 @@ curl -X POST localhost:8080/v1/view/BTC-USD -H 'content-type: application/json' 
 
 and the browser follows, live.
 
-### Measured, not claimed
+### Checkable, not just calibrated
+
+Every forecast on this chart asks to be believed. One of them can be looked at.
+
+```
+curl 'localhost:8080/v1/horizon/BTC-USD/hindcast?interval=1min&back=60&steps=60'
+```
+
+That stands sixty bars in the past, builds an ensemble from **only** the bars
+at or before that point, and returns the cone together with what the market
+actually did inside it:
+
+```json
+"hindcast": {
+  "back": 60, "scored": 60, "complete": true,
+  "inside_80_band": 49, "coverage": 0.817,
+  "landed_at_percentile": 41
+}
+```
+
+On the chart it draws behind the candles, so the bars it is being judged
+against are visible inside the band.
+
+Across 40 anchors on BTC 1-minute, mean pointwise coverage was **0.798**
+against a nominal 0.80 — but the *terminal* close landed inside the 10-90
+band only **72.5%** of the time. The band is well calibrated along its length
+and overconfident at the far end, which is what the headline calibration
+figure of 0.71 has been reporting all along, since that figure scores the
+terminal step only.
+
+A hindcast is deliberately not recorded. It uses a fresh ensemble, never
+touches the cached slot, and is never fed to the calibration record — a
+forecast whose outcome is already known has no business grading the model.
+
+## Measured, not claimed
 
 Every path worth timing records into a histogram in the process, and the
 **Perf** tab reads it live. Steady state on one laptop core, release build,

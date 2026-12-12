@@ -13,7 +13,7 @@ import ChatPanel from './ChatPanel';
 import PerfPanel from './PerfPanel';
 import { ViewCmd, resolve } from '../lib/viewcmd';
 import HorizonPanel from './HorizonPanel';
-import { Forecast, fetchConditional, fetchForecast } from '../lib/horizon';
+import { Forecast, fetchConditional, fetchForecast, fetchHindcast } from '../lib/horizon';
 
 function fmtBars(n: number) {
   return n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n);
@@ -53,6 +53,8 @@ export default function Chart() {
   const [hzModel, setHzModel] = useState('filtered_bootstrap');
   const [hzSteps, setHzSteps] = useState(60);
   const [hzGhosts, setHzGhosts] = useState(false);
+  /** Bars back to anchor a hindcast, or null for the live cone. */
+  const [hzBack, setHzBack] = useState<number | null>(null);
   const [fc, setFc] = useState<Forecast | null>(null);
   /** A price level dragged on the chart, turning the cloud conditional. */
   const [condLevel, setCondLevel] = useState<number | null>(null);
@@ -107,7 +109,7 @@ export default function Chart() {
       .catch(() => {});
 
     return () => {
-      clearInterval(iv);
+      if (iv) clearInterval(iv);
       feed.close();
       agent.close();
       engine.destroy();
@@ -210,7 +212,9 @@ export default function Chart() {
       const opts = { symbol, interval: tf, steps: hzSteps, model: hzModel };
       try {
         const f =
-          condLevel == null
+          hzBack != null
+            ? await fetchHindcast({ ...opts, back: hzBack }, ctl.signal)
+            : condLevel == null
             ? await fetchForecast(opts, ctl.signal)
             : await fetchConditional(
                 opts,
@@ -229,13 +233,16 @@ export default function Chart() {
     };
 
     tick();
-    const iv = setInterval(tick, 2000);
+    // A hindcast is anchored to a bar that has already closed, so its answer
+    // cannot change. Re-polling it would redraw an identical cone every two
+    // seconds and restart the crossfade each time.
+    const iv = hzBack != null ? null : setInterval(tick, 2000);
     return () => {
       stop = true;
       ctl?.abort();
-      clearInterval(iv);
+      if (iv) clearInterval(iv);
     };
-  }, [symbol, tf, hzOn, hzModel, hzSteps, condLevel]);
+  }, [symbol, tf, hzOn, hzModel, hzSteps, condLevel, hzBack]);
 
   // Indicator set. Parsed here, computed in the engine, never in React.
   useEffect(() => {
@@ -400,6 +407,8 @@ export default function Chart() {
                   onToggle={() => setHzOn((x) => !x)}
                   ghosts={hzGhosts}
                   onGhosts={() => setHzGhosts((x) => !x)}
+                  back={hzBack}
+                  onBack={setHzBack}
                 />
                 {condLevel != null && (
                   <button className="wide" onClick={() => setCondLevel(null)}>

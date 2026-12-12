@@ -10,8 +10,20 @@ import { Forecast } from '../lib/horizon';
  * number next to it is the difference between a visualisation and a
  * forecast, so the number is given plainly, including when it is bad.
  */
+/** 1st, 2nd, 3rd, 11th. Worth eleven lines to never print "1th". */
+function ordinal(n: number): string {
+  const r100 = n % 100;
+  if (r100 >= 11 && r100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1: return `${n}st`;
+    case 2: return `${n}nd`;
+    case 3: return `${n}rd`;
+    default: return `${n}th`;
+  }
+}
+
 export default function HorizonPanel({
-  fc, model, onModel, steps, onSteps, enabled, onToggle, ghosts, onGhosts,
+  fc, model, onModel, steps, onSteps, enabled, onToggle, ghosts, onGhosts, back, onBack,
 }: {
   fc: Forecast | null;
   model: string;
@@ -22,7 +34,29 @@ export default function HorizonPanel({
   onToggle: () => void;
   ghosts: boolean;
   onGhosts: () => void;
+  back: number | null;
+  onBack: (n: number | null) => void;
 }) {
+  const hc = fc?.hindcast ?? null;
+
+  // A single window is one draw, not a verdict on the model. The copy has to
+  // say that, or a good window reads as proof and a bad one reads as a bug —
+  // and over forty anchors this band covers almost exactly its nominal 80%.
+  const hcVerdict = !hc
+    ? 'none'
+    : hc.coverage >= 0.75
+      ? 'good'
+      : hc.coverage >= 0.4
+        ? 'mixed'
+        : 'poor';
+  const hcText = !hc
+    ? ''
+    : hcVerdict === 'good'
+      ? 'The market stayed inside the band about as often as it should have. One window, though — the calibration figure above is the one built from many.'
+      : hcVerdict === 'mixed'
+        ? 'The market spent a good part of this window outside the band. Expected sometimes: one in five bars should fall outside, and they arrive in runs.'
+        : 'The market left the band and did not come back. This is what a trend does to a model with no drift term — worth seeing, and the reason the calibration figure above is not 100%.';
+
   return (
     <>
       <div className="rail-sub">
@@ -60,6 +94,49 @@ export default function HorizonPanel({
               paths
             </button>
           </div>
+
+          {/* Everything else here asks to be believed. This is the part you
+              can check: stand in the past, forecast forward, and look at
+              what actually happened inside the cone. */}
+          <div className="hind">
+            <button
+              data-on={back != null}
+              onClick={() => onBack(back == null ? steps : null)}
+            >
+              {back == null ? 'Test it on the past' : 'Back to live'}
+            </button>
+            {back != null && (
+              <select value={back} onChange={(e) => onBack(Number(e.target.value))}>
+                {[steps, steps * 2, steps * 5, steps * 10].map((n) => (
+                  <option key={n} value={n}>{n} bars ago</option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {hc && (
+            <div className="score" data-verdict={hcVerdict}>
+              <p>
+                Forecast made <b>{hc.back} bars ago</b>, using nothing after
+                that point.
+              </p>
+              <div className="grid2">
+                <div>
+                  <span>{(hc.coverage * 100).toFixed(0)}%</span>
+                  <label>of {hc.scored} bars inside the 80% band</label>
+                </div>
+                <div>
+                  <span>
+                    {hc.landed_at_percentile == null
+                      ? '—'
+                      : `${ordinal(hc.landed_at_percentile)}`}
+                  </span>
+                  <label>percentile the close landed at</label>
+                </div>
+              </div>
+              <p className="verdict">{hcText}</p>
+            </div>
+          )}
 
           {fc.condition && (
             <p className="hz-cond" data-thin={!fc.condition.distribution_available}>

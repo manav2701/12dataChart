@@ -95,6 +95,7 @@ wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/c/Users/manav/Desktop/randopm/charts/serv
 | `engine/levels.rs` | fractal swing pivots, clustered and scored |
 | `engine/horizon.rs` | 4,000-path ensembles, 3 models, quantiles, density grid, conditioning |
 | `engine/calibration.rs` | 80% band coverage and CRPS, settled against what happened |
+| `api/horizon.rs` hindcast | a forecast anchored N bars back, scored against the bars that followed |
 | `engine/intent.rs` | the deterministic command parser |
 | `engine/view.rs` | the view-command type |
 | `engine/metrics.rs` | HDR-style histograms |
@@ -202,26 +203,32 @@ Five minutes, rehearsed out loud, with a stopwatch. Suggested beat sheet:
    twice — Rust for the API, TypeScript for the chart — and cross-checked,
    which is how the VWAP anchoring bug was found.
 3. **(60s) Horizon.** Turn it on. 4,000 paths. Then the calibration number
-   — *"69% against a nominal 80%, and we say so."* This is the strongest
-   moment in the demo: nobody else will show a forecast with an unflattering
-   score attached.
-4. **(45s) Ask.** Speak: *"show me the five minute with RSI."* Chart changes.
+   — *"71% against a nominal 80%, and we say so."*
+4. **(45s) Hindcast — the strongest moment in the demo.** Hit "Test it on
+   the past". The cone redraws anchored sixty bars back, *behind* the real
+   candles, and the panel scores it. Say: the model saw nothing after that
+   bar, and here is what actually happened inside its band. Nobody else will
+   show a forecast you can check by looking at it, and nobody else will show
+   one that is sometimes wrong on stage. If the window you land on scored
+   badly, that is the better demo, not the worse one — say so and move on.
+5. **(45s) Ask.** Speak: *"show me the five minute with RSI."* Chart changes.
    Point at `matched locally · 0ms`.
-5. **(60s) The bus.** Open a terminal. `curl` a view command. The chart on
+6. **(60s) The bus.** Open a terminal. `curl` a view command. The chart on
    the projector changes. Then say: same endpoint, same tool registry, and
    Claude Desktop is a client of it too.
-6. **(30s) Perf tab.** Live latency from the running process. Mention the
+7. **(30s) Perf tab.** Live latency from the running process. Mention the
    lock-contention bug the instrumentation caught.
 
-The thing to lead with is **(3) and (5)** — those are the two nobody else
+The thing to lead with is **(4) and (6)** — those are the two nobody else
 will have. Do not spend demo time on the aggregator or the wire protocol,
 however good they are; they are not visible.
 
 ### Phase 8 — If there is time left (there will not be)
 
 - **Replay mode.** Scrub a day of history at 60× with the forecast
-  recomputing. Was in the original plan, never built. High demo value if
-  the live feed is dull on a Sunday.
+  recomputing. Was in the original plan, never built. The hindcast endpoint
+  now covers most of why it mattered — it already answers "was the model
+  right?" without animation — so build replay only if there is spare time.
 - **Swarm annotations.** Several agents annotating one chart at once,
   visibly. The write-back API exists; only a demo harness is missing.
 - **Server-side Whisper.** `STT_MODEL` is already in config. Browser speech
@@ -248,6 +255,10 @@ however good they are; they are not visible.
   number built on one sample.
 - **The GARCH recursion needs its variance ceiling.** Without it, paths run
   to 1e30. `horizon.rs::run_filtered`, capped at 25× long-run variance.
+- **The main canvas is cleared by `clearMain` in the engine, not by
+  `drawCandles`.** Candles used to clear it themselves, which was invisible
+  while they were drawn first and silently erased the forecast the moment
+  they were not.
 - **`clampView` reserves forward room** for the forecast. If the cloud is
   invisible, that is the first thing to check.
 - The laptop clock is on **UTC+8, not Dubai's UTC+4**.
@@ -264,6 +275,10 @@ These look like they could be simplified. They cannot.
 - **The language model is the fallback, not the path.** Keyword matching
   first, model second. This is why a chat turn is 44µs and why the demo
   survives losing the wifi.
+- **A hindcast is never recorded.** Fresh ensemble, no cached slot, nothing
+  fed to `Calibration`. Routing it through `HorizonSlot::forecast` would be
+  less code and would let a forecast whose outcome is already known grade
+  the model that made it.
 - **The calibration number is shown even when it is bad.** The panel says
   "treat the band as overconfident" at 0.69. Removing that would make the
   forecast worthless, because an uncalibrated forecast is decoration.

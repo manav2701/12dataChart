@@ -162,10 +162,15 @@ export function yToPrice(y: number, g: Geom, v: View) {
  * columns first: drawing 100k subpaths costs hundreds of milliseconds no
  * matter how few pixels they land on, and no one can see them anyway.
  */
+/**
+ * Candles only. The caller clears the layer — see `clearMain`.
+ *
+ * This used to clear it itself, which was fine while it was the first thing
+ * drawn on that canvas and became a silent bug the moment it was not.
+ */
 export function drawCandles(
   ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series,
 ) {
-  ctx.clearRect(0, 0, g.w, g.h);
   const first = Math.max(0, Math.floor(v.i0));
   const last = Math.min(s.len - 1, Math.ceil(v.i0 + v.span));
   if (last < first) return;
@@ -744,6 +749,12 @@ function bubble(ctx: CanvasRenderingContext2D, g: Geom, x: number, y: number, a:
  * space on the right — `clampView` allows the viewport past the last bar
  * precisely so there is somewhere for this to go.
  */
+/** Clear the main layer. Whatever is drawn first should not have to know
+ *  that it is first. */
+export function clearMain(ctx: CanvasRenderingContext2D, g: Geom) {
+  ctx.clearRect(0, 0, g.w, g.h);
+}
+
 export function drawHorizon(
   ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series,
   fc: Forecast | null, cloud: Cloud | null, ghosts = false,

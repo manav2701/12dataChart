@@ -3,7 +3,7 @@ import { IndicatorSet, Spec } from '../indicators';
 import { Cloud, Forecast } from '../horizon';
 import {
   Anno, Cross, Geom, View, drawAnnos, drawCandles, drawFx, drawGrid,
-  drawHorizon, drawOverlays, idxToX, xToIdx,
+  clearMain, drawHorizon, drawOverlays, idxToX, xToIdx,
 } from './layers';
 
 const PAD_R = 76;
@@ -399,9 +399,18 @@ export class ChartEngine {
     // data arrived, or the cloud freezes halfway through the blend.
     if (this.cloud?.animating) this.dirtyMain = true;
     if (this.dirtyMain) {
+      clearMain(this.mainc, this.g);
+      // The cone goes down first, under the candles.
+      //
+      // For a live forecast the order is invisible — the cone sits in empty
+      // space to the right of the last bar and overlaps nothing. For a
+      // hindcast it is the whole point: the cone is anchored in the past and
+      // the bars it is being judged against are drawn inside it. On top, it
+      // hid them, which left the one view in the product that can actually
+      // be checked showing nothing to check.
+      drawHorizon(this.mainc, this.g, this.v, s, this.fc, this.cloud, this.ghosts);
       drawCandles(this.mainc, this.g, this.v, s);
       drawOverlays(this.mainc, this.g, this.v, s, this.inds.lines);
-      drawHorizon(this.mainc, this.g, this.v, s, this.fc, this.cloud, this.ghosts);
       this.dirtyMain = false;
     }
     if (this.dirtyFx) {

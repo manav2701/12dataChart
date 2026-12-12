@@ -74,6 +74,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/v1/chart/{slug}/state", get(api::rest::chart_state))
         .route("/v1/chart/{slug}/levels", get(api::rest::levels_only))
         .route("/v1/horizon/{slug}", get(api::horizon::horizon))
+        .route("/v1/horizon/{slug}/hindcast", get(api::horizon::hindcast))
         .route("/v1/horizon/{slug}/condition", axum::routing::post(api::horizon::condition))
         .route("/v1/horizon/{slug}/calibration", get(api::horizon::calibration))
         .route("/v1/stream/{slug}", get(api::sse::stream_symbol))

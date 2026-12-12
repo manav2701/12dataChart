@@ -8,7 +8,7 @@
 //! happens". One operation, two surfaces.
 
 use crate::config::{from_slug, to_slug};
-use crate::engine::horizon::{terminal_stats, Condition, Model, Params};
+use crate::engine::horizon::{terminal_stats, Condition, Ensemble, Model, Params};
 use crate::engine::horizon_store::Forecast;
 use crate::engine::store::now_ms;
 use crate::engine::Hub;
@@ -39,6 +39,9 @@ pub struct HorizonQuery {
     /// a 60x192 float grid is 46KB of JSON that no language model can use.
     #[serde(default)]
     pub density: Option<usize>,
+    /// Hindcast only: how many bars back to stand before forecasting.
+    #[serde(default)]
+    pub back: Option<usize>,
 }
 
 impl HorizonQuery {
@@ -237,6 +240,17 @@ pub fn drivers_for(hub: &Hub, sym: u16, f: &Forecast) -> Vec<String> {
     v
 }
 
+/// Where to cut the bar tail so that `train` ends on the anchor and
+/// `actual` begins on the very next bar.
+///
+/// One subtraction, and the only place a hindcast can quietly cheat. Off by
+/// one the wrong way and the model trains on a bar it is about to be scored
+/// against, which inflates every number this endpoint produces and looks
+/// entirely plausible on screen.
+fn split_at(len: usize, back: usize) -> usize {
+    len - back
+}
+
 fn no_history(name: &str, tf: Tf, have: usize) -> axum::response::Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
@@ -282,6 +296,120 @@ pub async fn horizon(
         Some(f) => Json(body(&hub, id, &name, &f)).into_response(),
         None => no_history(&name, tf, bars.len()),
     }
+}
+
+/// `/v1/horizon/{sym}/hindcast` — the same forecast, made in the past, drawn
+/// over the bars that actually followed.
+///
+/// This is the one endpoint that can be checked by looking at it. Everything
+/// else about a forecast asks to be taken on trust; this stands `back` bars
+/// in the past, forecasts forward from there using only what was knowable
+/// then, and hands back both the cone and what really happened inside it.
+///
+/// It deliberately does **not** go through `HorizonSlot`. That slot caches
+/// one ensemble per symbol keyed on the latest bar, so a historical anchor
+/// would invalidate it on every request and thrash the live chart's
+/// forecast. Worse, `forecast` parks each new cone for scoring, and parking
+/// a hindcast would feed the calibration record a window whose outcome is
+/// already known — the coverage figure would start grading its own homework.
+/// A hindcast gets a fresh ensemble, scores nothing, and leaves no trace.
+pub async fn hindcast(
+    State(hub): State<Arc<Hub>>,
+    Path(slug): Path<String>,
+    Query(q): Query<HorizonQuery>,
+) -> impl IntoResponse {
+    let name = from_slug(&slug);
+    let Some(id) = hub.id_of(&name) else {
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": "unknown symbol", "requested": name })))
+            .into_response();
+    };
+    let tf = q.tf();
+    let p = q.params();
+    let rows = q.density.unwrap_or(0).min(512);
+    // Default to exactly one horizon back, so the window the forecast
+    // covered has just closed and every step of it can be scored.
+    let back = q.back.unwrap_or(p.steps).clamp(1, 2000);
+
+    let bars = hub.tail(id, tf, p.lookback + 2 + back);
+    if bars.len() <= back {
+        return no_history(&name, tf, bars.len());
+    }
+    // Everything up to and including the anchor is what the forecast was
+    // allowed to see. Everything after it is the answer sheet.
+    let (train, actual) = bars.split_at(split_at(bars.len(), back));
+
+    let t0 = std::time::Instant::now();
+    let mut ens = Ensemble::new(p);
+    // A different seed from the live slot, so a hindcast and a live forecast
+    // of the same symbol are visibly independent draws rather than suspicious
+    // twins.
+    if !ens.simulate(train, tf, p, hub.horizon_seed(id) ^ 0x9E37_79B9) {
+        return no_history(&name, tf, train.len());
+    }
+    hub.metrics.forecast.record_since(t0);
+
+    let quantiles = ens.quantiles(&[0.1, 0.25, 0.5, 0.75, 0.9], &[]);
+    let terminal_sorted = ens.terminal_sorted(&[]);
+    let density = if rows > 0 { Some(ens.density(rows, &[])) } else { None };
+    let ghosts = ens.ghosts(&[]);
+
+    // --- the score -------------------------------------------------------
+    let steps = p.steps;
+    let n = actual.len().min(steps);
+    let mut inside = 0usize;
+    let mut path = Vec::with_capacity(n);
+    for (k, b) in actual.iter().take(n).enumerate() {
+        if b.c >= quantiles[0][k] && b.c <= quantiles[4][k] {
+            inside += 1;
+        }
+        path.push(b.c);
+    }
+    let complete = n == steps;
+    // Where the realised close landed in the predicted terminal distribution.
+    // 50 is a forecast centred correctly; 2 or 98 is one that was surprised.
+    // Only meaningful once the whole window has run.
+    let landed = if complete && !terminal_sorted.is_empty() {
+        let y = actual[n - 1].c;
+        let below = terminal_sorted.partition_point(|&x| x < y);
+        Some((below as f64 / terminal_sorted.len() as f64 * 100.0).round() as i64)
+    } else {
+        None
+    };
+
+    let f = Forecast {
+        origin: ens.origin,
+        origin_t: train[train.len() - 1].t,
+        tf,
+        params: p,
+        lookback_used: ens.lookback_used,
+        quantiles,
+        terminal_sorted,
+        ghosts,
+        density,
+        calibration: hub.horizon[id as usize].report(tf, p.model),
+        n_paths: p.paths,
+        condition: None,
+    };
+
+    let mut out = body(&hub, id, &name, &f);
+    let dp = decimals_for(f.origin);
+    let m = 10f64.powi(dp);
+    out["hindcast"] = json!({
+        "back": back,
+        "scored": n,
+        "complete": complete,
+        "actual": path.iter().map(|x| (x * m).round() / m).collect::<Vec<_>>(),
+        "inside_80_band": inside,
+        "coverage": (inside as f64 / n.max(1) as f64 * 1000.0).round() / 1000.0,
+        "landed_at_percentile": landed,
+        "note": if complete {
+            "The cone was built only from bars at or before origin_t. \
+             `actual` is what happened next."
+        } else {
+            "The window has not finished yet, so only the bars so far are scored."
+        },
+    });
+    Json(out).into_response()
 }
 
 pub async fn condition(
@@ -443,6 +571,21 @@ fn human_span(ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hindcast_split_does_not_leak_the_future() {
+        // 100 bars, standing 10 back: the model may see 90 of them, the
+        // last of which is the anchor, and is scored on the other 10.
+        let bars: Vec<i64> = (0..100).collect();
+        let (train, actual) = bars.split_at(super::split_at(bars.len(), 10));
+
+        assert_eq!(train.len(), 90);
+        assert_eq!(actual.len(), 10);
+        // Contiguous, with nothing dropped and nothing shared.
+        assert_eq!(*train.last().unwrap(), 89, "anchor is the last training bar");
+        assert_eq!(actual[0], 90, "scoring starts on the bar after the anchor");
+        assert!(!train.contains(&actual[0]), "no bar is both trained on and scored");
+    }
+
     use super::b64;
 
     #[test]

@@ -65,6 +65,18 @@ export interface Forecast {
   calibration: Calibration;
   drivers: string[];
   density?: Grid;
+  /** Present only on a hindcast: the cone was built in the past, and this
+      is what the market actually did inside it. */
+  hindcast?: {
+    back: number;
+    scored: number;
+    complete: boolean;
+    actual: number[];
+    inside_80_band: number;
+    coverage: number;
+    landed_at_percentile: number | null;
+    note: string;
+  };
   condition?: {
     description: string;
     probability: number;
@@ -297,6 +309,27 @@ export async function fetchForecast(o: HorizonOpts, signal?: AbortSignal): Promi
   });
   if (o.model) q.set('model', o.model);
   const r = await fetch(`${apiBase()}/v1/horizon/${o.symbol}?${q}`, { signal });
+  if (!r.ok) return null;
+  return r.json();
+}
+
+/**
+ * The same forecast, made `back` bars ago, over bars that have since
+ * happened. The server builds it from a fresh ensemble and records nothing,
+ * so asking for one never disturbs the live cone or its calibration.
+ */
+export async function fetchHindcast(
+  o: HorizonOpts & { back: number },
+  signal?: AbortSignal,
+): Promise<Forecast | null> {
+  const q = new URLSearchParams({
+    interval: o.interval,
+    steps: String(o.steps),
+    back: String(o.back),
+    density: String(o.density ?? DENSITY_ROWS),
+  });
+  if (o.model) q.set('model', o.model);
+  const r = await fetch(`${apiBase()}/v1/horizon/${o.symbol}/hindcast?${q}`, { signal });
   if (!r.ok) return null;
   return r.json();
 }
