@@ -79,6 +79,22 @@ export function initTheme(): ThemeName {
   return name;
 }
 
+/**
+ * Swap the up/down pair without changing the theme.
+ *
+ * The candle scheme is two CSS variables, so the renderer learns about it
+ * the same way it learns about everything else: it re-reads the palette
+ * off the document. One mechanism, not two.
+ */
+export function applyScheme(up: string, down: string) {
+  const el = document.documentElement;
+  el.style.setProperty('--up', up);
+  el.style.setProperty('--down', down);
+  const pal = readPalette();
+  window.dispatchEvent(new CustomEvent<Palette>('aether:theme', { detail: pal }));
+  return pal;
+}
+
 export function onTheme(cb: (p: Palette) => void): () => void {
   const h = (e: Event) => cb((e as CustomEvent<Palette>).detail);
   window.addEventListener('aether:theme', h);

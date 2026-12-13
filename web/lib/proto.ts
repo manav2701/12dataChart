@@ -27,6 +27,24 @@ export interface Decoded {
 }
 
 /**
+ * Read the header without touching the series.
+ *
+ * Needed because decoding writes as it parses, and a frame for a symbol
+ * we have just stopped watching must never reach the series: in-flight
+ * BTC bars landing in a freshly-cleared ETH series put a 48,000 print in
+ * a 1,480 chart, and the price scale then covers both.
+ */
+export function peek(buf: ArrayBuffer) {
+  const dv = new DataView(buf);
+  return {
+    kind: dv.getUint8(0),
+    tf: dv.getUint8(1),
+    sym: dv.getUint16(2, true),
+    seq: dv.getUint32(4, true),
+  };
+}
+
+/**
  * Decode one binary frame straight into the series. No intermediate objects,
  * no JSON.parse: a 5000-bar snapshot is 240KB here against ~1.4MB of JSON.
  */

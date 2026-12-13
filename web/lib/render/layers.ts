@@ -1,4 +1,5 @@
 import { Series } from '../series';
+import { drawCandleBodies, drawLineish, drawOHLC, type ChartType } from './styles';
 import { Line } from '../indicators';
 import type { Cloud, Forecast } from '../horizon';
 import { coneAlpha, type Palette } from '../theme';
@@ -176,14 +177,59 @@ export function yToPrice(y: number, g: Geom, v: View) {
  */
 export function drawCandles(
   ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series,
+  type: ChartType = 'candlestick',
 ) {
   const first = Math.max(0, Math.floor(v.i0));
   const last = Math.min(s.len - 1, Math.ceil(v.i0 + v.span));
   if (last < first) return;
 
   const bw = g.plotW / v.span;
-  if (bw < 1.25) drawColumns(ctx, g, v, s, first, last);
-  else drawBars(ctx, g, v, s, first, last, bw);
+
+  // The line family has no width to lose, so it stays itself however far
+  // you zoom out.
+  if (type === 'line' || type === 'stepLine' || type === 'area' || type === 'baseline') {
+    drawLineish(ctx, g, v, s, first, last, type);
+    return;
+  }
+
+  // Below about a pixel and a quarter per bar there is no room for a body,
+  // and drawing one per bar costs time to produce a smear. Everything
+  // shape-based collapses to the same pixel-column aggregate.
+  if (bw < 1.25) { drawColumns(ctx, g, v, s, first, last); return; }
+
+  if (type === 'bar') { drawOHLC(ctx, g, v, s, first, last, bw); return; }
+
+  drawCandleBodies(
+    ctx, g, v, s, first, last, bw,
+    type === 'hollowCandle',
+    type === 'heikinAshi',
+  );
+  drawVolume(ctx, g, v, s, first, last, bw);
+}
+
+/** Volume lives under the price plot and is the same for every chart type. */
+function drawVolume(
+  ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series,
+  first: number, last: number, bw: number,
+) {
+  if (g.volH <= 0) return;
+  let vMax = 0;
+  for (let i = first; i <= last; i++) if (s.v[i] > vMax) vMax = s.v[i];
+  if (vMax <= 0) return;
+
+  const body = Math.max(1, Math.min(bw * 0.72, 28));
+  const half = body / 2;
+  const base = g.plotH + g.volH;
+  const up = new Path2D(), down = new Path2D();
+  for (let i = first; i <= last; i++) {
+    const x = idxToX(i, g, v);
+    const vh = (s.v[i] / vMax) * (g.volH - 2);
+    (s.c[i] >= s.o[i] ? up : down).rect(x - half, base - vh, body, vh);
+  }
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = THEME.up; ctx.fill(up);
+  ctx.fillStyle = THEME.down; ctx.fill(down);
+  ctx.globalAlpha = 1;
 }
 
 function drawBars(
@@ -575,7 +621,7 @@ export interface Anno {
   id: number;
   symbol: string;
   interval: string;
-  shape: 'marker' | 'level' | 'zone' | 'trend' | 'note';
+  shape: 'marker' | 'level' | 'zone' | 'trend' | 'note' | 'fib' | 'ray';
   t: number;
   price: number;
   t2: number | null;
@@ -585,6 +631,10 @@ export interface Anno {
   tone: 'bull' | 'bear' | 'info';
   confidence: number | null;
 }
+
+/** The ratios everyone draws, and no others: a fib with twelve lines on it
+ *  is a net, and a net catches everything. */
+const FIBS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 
 const TONE: Record<string, string> = {
   bull: THEME.up,
@@ -637,9 +687,54 @@ export function drawAnnos(
     if (a.t2 == null && (a.t < tLeft || a.t > tRight)) continue;
     if (a.t2 != null && (a.t2 < tLeft || a.t > tRight)) continue;
 
-    if ((a.shape === 'zone' || a.shape === 'trend') && a.t2 != null && a.price2 != null) {
+    if (
+      (a.shape === 'zone' || a.shape === 'trend' || a.shape === 'fib' || a.shape === 'ray')
+      && a.t2 != null && a.price2 != null
+    ) {
       const x2 = idxToX(s.indexAt(a.t2), g, v);
       const y2 = priceToY(a.price2, g, v);
+      if (a.shape === 'fib') {
+        // Retracement levels between the two anchors. Drawn across the
+        // full width rather than between the anchors, because the levels
+        // are what price is being watched against later -- a fib that
+        // stops where you drew it tells you nothing about tomorrow.
+        ctx.font = '10px ui-system, -apple-system, system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        for (const r of FIBS) {
+          const yr = y + (y2 - y) * r;
+          if (yr < -10 || yr > g.plotH + 10) continue;
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = r === 0 || r === 1 ? 0.8 : 0.45;
+          ctx.setLineDash(r === 0 || r === 1 ? [] : [5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(0, Math.round(yr) + 0.5);
+          ctx.lineTo(g.plotW, Math.round(yr) + 0.5);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 0.9;
+          ctx.fillStyle = col;
+          ctx.fillText(r.toFixed(3).replace(/0+$/, '').replace(/\.$/, ''), 4, yr - 7);
+          ctx.globalAlpha = 1;
+        }
+        tag(ctx, Math.min(x, x2), Math.min(y, y2) - 9, a, col, g);
+        continue;
+      }
+      if (a.shape === 'ray') {
+        // Same line as a trend, extended to the right edge instead of
+        // stopping at the second anchor.
+        const dx = x2 - x;
+        const k = dx === 0 ? 0 : (g.plotW - x) / dx;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(dx === 0 ? x2 : g.plotW, dx === 0 ? y2 : y + (y2 - y) * k);
+        ctx.stroke();
+        ctx.lineWidth = 1;
+        tag(ctx, x, y - 9, a, col, g);
+        continue;
+      }
       if (a.shape === 'zone') {
         ctx.fillStyle = col;
         ctx.globalAlpha = 0.1;

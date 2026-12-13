@@ -1,6 +1,6 @@
 import { Series } from './series';
 import {
-  decode, MSG_BAR_CLOSE, MSG_BAR_UPD, MSG_RESYNC, MSG_SNAPSHOT, MSG_TICK,
+  decode, peek, MSG_BAR_CLOSE, MSG_BAR_UPD, MSG_RESYNC, MSG_SNAPSHOT, MSG_TICK,
   type Decoded,
 } from './proto';
 
@@ -55,6 +55,13 @@ export class Feed {
 
   private health: Health = { gaps: 0, resyncs: 0, reconnects: 0, expect: 0 };
   private opened = false;
+  /**
+   * The symbol id the current snapshot established. Null between asking
+   * for a new symbol and the snapshot arriving, during which anything the
+   * server is still sending from the previous subscription is dropped
+   * rather than written into a series that no longer means the same thing.
+   */
+  private sym: number | null = null;
 
   constructor(private series: Series, private h: FeedHandlers) {
     this.open();
@@ -75,11 +82,20 @@ export class Feed {
       // A reconnect starts a new channel: whatever we were expecting is
       // meaningless until the next snapshot says otherwise.
       this.health.expect = 0;
+      this.sym = null;
       if (this.want) this.send(this.want);
     };
 
     ws.onmessage = (ev) => {
       if (!(ev.data instanceof ArrayBuffer)) return;
+      const head = peek(ev.data);
+      // A snapshot is the server answering the subscription we last sent,
+      // so it defines which symbol this socket is now about. Everything
+      // else must agree with it or it is stale traffic from before the
+      // switch.
+      if (head.kind === MSG_SNAPSHOT) this.sym = head.sym;
+      else if (this.sym === null || head.sym !== this.sym) return;
+
       const d = decode(ev.data, this.series);
       this.track(d);
       this.h.onFrame(d);
@@ -142,6 +158,7 @@ export class Feed {
   subscribe(symbol: string, tf: string, limit = 100000) {
     this.want = { symbol, tf, limit };
     this.health.expect = 0;
+    this.sym = null;
     if (this.ws?.readyState === WebSocket.OPEN) this.send(this.want);
   }
 

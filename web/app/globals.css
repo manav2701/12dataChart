@@ -703,8 +703,50 @@ table.lat tr:hover td { color: var(--text); }
 }
 
 /* ---- the terminal host ---- */
-.term { position: relative; min-height: 0; background: var(--g-950); }
-.term-host { position: absolute; inset: 0; }
+.term {
+  position: relative; min-height: 0; background: var(--g-950);
+  display: grid; grid-template-rows: auto 1fr;
+}
+/* The canvases are absolutely positioned inside this, so it needs to be a
+   containing block of its own rather than inheriting the one above. */
+.term-host { position: relative; min-height: 0; }
+
+.term-top {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 12px; border-bottom: 1px solid var(--line);
+  background: var(--g-950); flex-wrap: wrap;
+}
+.term-top select {
+  background: #11151f; color: var(--ink-text);
+  border: 1px solid var(--line); border-radius: 7px;
+  padding: 4px 8px; font: inherit; font-size: 12px;
+}
+.seg.seg-wrap { flex-wrap: wrap; }
+.seg button.on { background: #1e2537; color: #fff; }
+
+.term-last {
+  margin-left: auto; font-variant-numeric: tabular-nums;
+  font-size: 14px; color: var(--ink-text);
+}
+.term-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--g-400); }
+.term-dot-live { background: #26a96c; }
+.term-dot-connecting, .term-dot-reconnecting { background: #f2a93b; }
+.term-dot-closed { background: #e5484d; }
+.term-stats, .term-health {
+  font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums;
+}
+.term-health {
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px;
+}
+.term-health-hit { color: #f2a93b; border-color: #f2a93b66; }
+
+.term-toast {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  z-index: 5; max-width: min(560px, 90%);
+  background: var(--g-900); border: 1px solid var(--line); border-radius: 9px;
+  padding: 8px 14px; font-size: 12px; color: var(--ink-text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / .45);
+}
 
 .term-boot {
   position: absolute; inset: 0; z-index: 4;

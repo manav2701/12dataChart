@@ -76,70 +76,10 @@ export const CANDLE_SCHEMES: Record<
   },
 };
 
-/** A hex colour at an alpha, for the volume bars under the candles. */
-function fade(hex: string, a: number): string {
-  const h = hex.replace('#', '');
-  const n = parseInt(h.length === 3 ? h.split('').map((d) => d + d).join('') : h, 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
-}
-
 const FONT = {
   family:
     "ui-sans-serif, -apple-system, 'Segoe UI', Inter, system-ui, sans-serif",
   sizeSmall: 10,
   sizeMedium: 11,
   sizeLarge: 13,
-};
-
-/** A TradeCanvas theme in the Gambit palette, for a given candle scheme. */
-export function gambitTheme(scheme: CandleScheme = 'classic') {
-  const c = CANDLE_SCHEMES[scheme];
-  return {
-    name: `aether-${scheme}`,
-    background: ROSE[950],
-    text: INK.text,
-    textSecondary: INK.dim,
-    // Grid lines sit barely above the background. On a dark chart a visible
-    // grid competes with the data for attention and always loses.
-    grid: 'rgba(122,82,105,0.14)',
-    crosshair: ROSE[100],
-    candleUp: c.up,
-    candleDown: c.down,
-    candleUpWick: c.upWick,
-    candleDownWick: c.downWick,
-    lineColor: ROSE[100],
-    areaTopColor: 'rgba(192,135,170,0.26)',
-    areaBottomColor: 'rgba(192,135,170,0.01)',
-    // Volume follows the candles. Leaving it green and red while the
-    // candles went rose was the one place the single-hue idea visibly
-    // broke, and it looked like a bug rather than a choice.
-    volumeUp: fade(c.up, 0.32),
-    volumeDown: fade(c.down, 0.32),
-    axisLine: 'rgba(122,82,105,0.22)',
-    axisLabel: INK.dim,
-    axisLabelBackground: ROSE[850],
-    font: FONT,
-  };
-}
-
-/** The same ramp as CSS custom properties, so the chrome and the chart agree. */
-export const CSS_VARS: Record<string, string> = {
-  '--g-950': ROSE[950],
-  '--g-900': ROSE[900],
-  '--g-850': ROSE[850],
-  '--g-800': ROSE[800],
-  '--g-750': ROSE[750],
-  '--g-700': ROSE[700],
-  '--g-600': ROSE[600],
-  '--g-500': ROSE[500],
-  '--g-400': ROSE[400],
-  '--g-300': ROSE[300],
-  '--g-200': ROSE[200],
-  '--g-100': ROSE[100],
-  '--g-50': ROSE[50],
-  '--ink': INK.bright,
-  '--ink-text': INK.text,
-  '--ink-dim': INK.dim,
-  '--ink-faint': INK.faint,
-  '--teal': TEAL,
 };

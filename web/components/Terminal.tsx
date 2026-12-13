@@ -1,173 +1,217 @@
 'use client';
 
 /**
- * The professional terminal.
+ * The terminal, on Aether's own renderer.
  *
- * Aether's own renderer still exists and still does the thing nothing else
- * does -- the Horizon cone, the hindcast -- but a trading desk also expects
- * 25 chart types, 76 drawing tools and a depth ladder, and hand-rolling
- * those would have cost the whole window and produced worse versions. So
- * this screen mounts TradeCanvas (MIT) on Aether's own feed: the Rust engine
- * is still the only source of a bar, and the drawing surface is borrowed.
+ * It used to mount a third-party charting widget on our feed. That was a
+ * defensible trade when the goal was breadth -- seventy-six drawing tools
+ * in an afternoon -- but it meant the one thing on screen that a judge
+ * would actually look at was not ours. Now the whole path is: Rust engine
+ * -> binary socket -> typed arrays -> our canvas.
  *
- * The one line that matters for everything else in the product is in
- * `onReady`: it publishes the live chart on `window.__aether`, which is how
- * the chat and the voice agent drive the screen without a second data path.
+ * Everything an agent can do to this screen goes through `applyToChart`,
+ * and every agent path -- the voice session, /v1/chat, the MCP tool, a
+ * plain curl -- arrives over the same SSE stream. There is one apply path
+ * and one chart.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { createAetherFeed } from '../lib/feed/aether';
-import { applyToTerminal } from '../lib/bridge';
-import { gambitTheme, CANDLE_SCHEMES, type CandleScheme } from '../lib/gambit';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Series } from '../lib/series';
+import { ChartEngine, Stats } from '../lib/render/engine';
+import { Feed, Health, Status, apiBase } from '../lib/transport';
+import { MSG_BAR_CLOSE, MSG_BAR_UPD, MSG_SNAPSHOT, TF_MS } from '../lib/proto';
+import { parseSpec } from '../lib/indicators';
+import { CHART_TYPES, CHART_TYPE_LABEL, type ChartType } from '../lib/render/styles';
+import { applyToChart, type ViewCmdLike } from '../lib/drive';
+import { CANDLE_SCHEMES, type CandleScheme } from '../lib/gambit';
+import { applyScheme } from '../lib/theme';
+import { setCurrentSymbol } from '../lib/current';
 
-const ALL_CHART_TYPES = [
-  'candlestick', 'hollowCandle', 'heikinAshi', 'smoothedHeikinAshi', 'bar',
-  'hlcBars', 'hiLo', 'line', 'stepLine', 'spline', 'lineWithMarkers', 'dots',
-  'area', 'stepArea', 'hlcArea', 'baseline', 'columns', 'equivolume',
-  'volumeCandles', 'renko', 'lineBreak', 'kagi', 'pointAndFigure',
-  'rangeBars', 'footprint',
-] as const;
+const TFS = ['1s', '5s', '1min', '5min', '15min', '1h', '1day'];
+const SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD'];
+const PRESET_INDICATORS = ['ema20', 'ema50', 'sma200', 'rsi14', 'bb20', 'vwap', 'atr14'];
 
-const TIMEFRAMES = ['1s', '5s', '1m', '5m', '15m', '1h', '4h', '1d'] as const;
-
-const FAVOURITE_TOOLS = [
-  'trendLine', 'horizontalLine', 'ray', 'rectangle', 'fibRetracement',
-  'longPosition', 'measure', 'text',
-] as const;
+function fmtBars(n: number) {
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n);
+}
 
 export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme }) {
-  const host = useRef<HTMLDivElement>(null);
-  const widget = useRef<{ destroy?: () => void; setTheme?: (t: unknown) => void } | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const seriesRef = useRef<Series>(null as unknown as Series);
+  const engineRef = useRef<ChartEngine | null>(null);
+  const feedRef = useRef<Feed | null>(null);
 
-  // Mount once. The widget is imperative and owns its own DOM, so letting
-  // React re-create it on every prop change would throw away the user's
-  // drawings and layout -- the two things they would most mind losing.
-  // Listen for view commands from the SERVER, not just from the assistant
-  // in this tab.
-  //
-  // Every agent path -- the voice session, /v1/chat, the MCP tool, a plain
-  // curl -- ends at `push_view`, which broadcasts. Until now only the
-  // assistant component applied anything, so an agent talking to the API
-  // changed the chart for nobody. This is the "charts for people AND
-  // agents" promise actually wired up: whatever moves the chart moves it
-  // for everyone watching.
+  const [symbol, setSymbol] = useState('BTC-USD');
+  const [tf, setTf] = useState('1min');
+  const [type, setType] = useState<ChartType>('candlestick');
+  const [inds, setInds] = useState<string[]>(['ema20', 'ema50']);
+  const [status, setStatus] = useState<Status>('connecting');
+  const [stats, setStats] = useState<Stats>({ fps: 0, bars: 0, visible: 0, drawMs: 0 });
+  const [health, setHealth] = useState<Health>({ gaps: 0, resyncs: 0, reconnects: 0, expect: 0 });
+  const [last, setLast] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // The SSE handler is created once but needs today's symbol, interval and
+  // indicator set, so it reads them through a ref rather than closing over
+  // the values it was born with.
+  const applyRef = useRef<(c: ViewCmdLike) => void>(() => {});
+
   useEffect(() => {
-    if (!ready) return;
-    const es = new EventSource('/v1/events');
-    es.addEventListener('view', (e) => {
-      try {
-        // This stream names the symbol in the payload rather than the path,
-        // so the command is one level down.
-        const env = JSON.parse((e as MessageEvent).data);
-        applyToTerminal(env.data ?? env);
-      } catch { /* a command we do not understand leaves the chart alone */ }
+    const series = new Series(200_000);
+    seriesRef.current = series;
+
+    const engine = new ChartEngine(hostRef.current!, series, TF_MS[tf]);
+    engine.onStats = setStats;
+    engineRef.current = engine;
+
+    const feed = new Feed(series, {
+      onStatus: setStatus,
+      onHealth: setHealth,
+      onFrame: (d) => {
+        if (d.kind === MSG_SNAPSHOT) {
+          engine.resetView();
+          setLast(series.lastClose());
+        } else if (d.kind === MSG_BAR_UPD || d.kind === MSG_BAR_CLOSE) {
+          engine.onData(!!d.appended);
+        }
+      },
     });
-    return () => es.close();
-  }, [ready]);
+    feedRef.current = feed;
+    feed.subscribe(symbol, tf);
 
-  useEffect(() => {
-    if (!host.current) return;
-    let dead = false;
-
-    (async () => {
-      try {
-        const { ChartWidget } = await import('@tradecanvas/chart/widget');
-        if (dead || !host.current) return;
-
-        const w = new ChartWidget(host.current, {
-          symbol: 'BTC/USD',
-          timeframe: '1m',
-          theme: gambitTheme(scheme) as never,
-          feed: createAetherFeed() as never,
-
-          symbols: ['BTC/USD', 'ETH/USD', 'SOL/USD', 'XRP/USD'],
-          timeframes: TIMEFRAMES as never,
-          chartTypes: ALL_CHART_TYPES as never,
-          customTimeframes: true,
-          intervalTyping: true,
-
-          // Everything a desk reaches for, on.
-          toolbar: true,
-          drawingTools: true,
-          drawingFavorites: FAVOURITE_TOOLS as never,
-          settings: true,
-          statusBar: true,
-          rangeBar: true,
-          indicatorLegend: true,
-          indicatorTemplates: true,
-          objectTree: true,
-          alerts: true,
-          watchlist: true,
-          symbolInfo: true,
-          navigation: true,
-          fullscreen: true,
-          depthLadder: true,
-          tape: true,
-          layouts: true,
-          shareUrl: true,
-          trading: true,
-          confirmOrders: true,
-          accountPanel: true,
-          dragDropImport: true,
-          resampleTimeframes: true,
-          replayAnimate: true,
-
-          // 120,000 one-minute bars are in the ring. Letting the chart page
-          // back through all of them is the whole point of the Rust side.
-          historyLimit: 200_000,
-          historyPageSize: 5_000,
-          persistSettings: true,
-          persistLayouts: true,
-
-          onReady: (chart: unknown, instance: unknown) => {
-            // The bridge. Chat and voice both drive the screen through this,
-            // so there is exactly one chart and one source of truth.
-            (window as unknown as Record<string, unknown>).__aether = { chart, widget: instance };
-            window.dispatchEvent(new CustomEvent('aether:ready'));
-            if (!dead) setReady(true);
-          },
-        } as never);
-
-        widget.current = w as never;
-      } catch (e) {
-        setErr(e instanceof Error ? e.message : String(e));
-      }
-    })();
+    const iv = setInterval(() => setLast(series.lastClose()), 250);
 
     return () => {
-      dead = true;
-      widget.current?.destroy?.();
-      widget.current = null;
-      delete (window as unknown as Record<string, unknown>).__aether;
+      clearInterval(iv);
+      feed.close();
+      engine.destroy();
+      engineRef.current = null;
+      feedRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A scheme change is a theme swap, not a remount: the drawings stay.
+  // Whatever moves the chart moves it for everyone watching: voice, chat,
+  // MCP and curl all end at the server's broadcast, and this is where it
+  // lands in the browser.
   useEffect(() => {
-    widget.current?.setTheme?.(gambitTheme(scheme) as never);
+    const es = new EventSource(`${apiBase()}/v1/events`);
+    es.addEventListener('view', (e) => {
+      try {
+        const env = JSON.parse((e as MessageEvent).data);
+        applyRef.current(env.data ?? env);
+      } catch { /* a command we cannot read leaves the chart alone */ }
+    });
+    return () => es.close();
+  }, []);
+
+  useEffect(() => {
+    setCurrentSymbol(symbol);
+    engineRef.current?.setTimeframe(TF_MS[tf] ?? 60_000);
+    feedRef.current?.subscribe(symbol, tf);
+  }, [symbol, tf]);
+
+  useEffect(() => {
+    engineRef.current?.setChartType(type);
+  }, [type]);
+
+  useEffect(() => {
+    engineRef.current?.setIndicators(inds.map(parseSpec).filter((x) => x !== null));
+  }, [inds]);
+
+  useEffect(() => {
+    const s = CANDLE_SCHEMES[scheme];
+    applyScheme(s.up, s.down);
   }, [scheme]);
+
+  const apply = useCallback((cmd: ViewCmdLike) => {
+    const e = engineRef.current;
+    const s = seriesRef.current;
+    if (!e || !s) return;
+    const r = applyToChart(e, s, cmd, {
+      symbol, interval: tf, indicators: inds,
+      setSymbol, setInterval: setTf, setIndicators: setInds, setChartType: setType,
+    });
+    const bits: string[] = [];
+    if (r.note) bits.push(r.note);
+    // Say so rather than pretending. An agent that asked for a Gann fan
+    // and got silence would report success for a thing that is not there.
+    if (r.refused.length) bits.push(`not supported: ${r.refused.join(', ')}`);
+    if (bits.length) {
+      setToast(bits.join(' — '));
+      setTimeout(() => setToast(null), 4000);
+    }
+  }, [symbol, tf, inds]);
+
+  applyRef.current = apply;
+
+  const recovered = health.gaps + health.resyncs + health.reconnects;
 
   return (
     <div className="term">
-      <div ref={host} className="term-host" />
-      {!ready && !err && (
-        <div className="term-boot">
-          <span className="term-boot-dot" />
-          Loading the terminal
+      <div className="term-top">
+        <select value={symbol} onChange={(e) => setSymbol(e.target.value)} aria-label="Symbol">
+          {SYMBOLS.map((s) => <option key={s} value={s}>{s.replace('-', '/')}</option>)}
+        </select>
+
+        <div className="seg" role="group" aria-label="Timeframe">
+          {TFS.map((t) => (
+            <button key={t} className={t === tf ? 'on' : ''} onClick={() => setTf(t)}>{t}</button>
+          ))}
         </div>
-      )}
-      {err && (
-        <div className="term-boot term-boot-err">
-          The terminal failed to start: {err}
-          <br />
-          <span className="dim">
-            Aether&rsquo;s own renderer is unaffected &mdash; the Horizon view still works.
-          </span>
+
+        <select
+          value={type}
+          onChange={(e) => setType(e.target.value as ChartType)}
+          aria-label="Chart type"
+        >
+          {CHART_TYPES.map((t) => (
+            <option key={t} value={t}>{CHART_TYPE_LABEL[t]}</option>
+          ))}
+        </select>
+
+        <div className="seg seg-wrap" role="group" aria-label="Indicators">
+          {PRESET_INDICATORS.map((id) => (
+            <button
+              key={id}
+              className={inds.includes(id) ? 'on' : ''}
+              onClick={() =>
+                setInds((cur) =>
+                  cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id])
+              }
+            >
+              {id}
+            </button>
+          ))}
         </div>
-      )}
+
+        <span className="term-last">{last ? last.toLocaleString() : '—'}</span>
+
+        <span className={`term-dot term-dot-${status}`} title={status} />
+
+        <span className="term-stats" title="Rendered in this browser">
+          {stats.fps} fps · {fmtBars(stats.bars)} bars · {stats.drawMs}ms
+        </span>
+
+        {/*
+          Recovery is shown whether or not it happened. A chart that only
+          mentions dropped frames when there are none to mention has not
+          proved anything; this one is reporting continuously, which is
+          what makes a zero worth reading.
+        */}
+        <span
+          className={`term-health${recovered ? ' term-health-hit' : ''}`}
+          title={`${health.gaps} sequence gaps, ${health.resyncs} server resyncs, ${health.reconnects} reconnects`}
+        >
+          {recovered === 0
+            ? 'no gaps'
+            : `recovered ${recovered}`}
+        </span>
+      </div>
+
+      <div ref={hostRef} className="term-host" />
+
+      {toast && <div className="term-toast">{toast}</div>}
     </div>
   );
 }

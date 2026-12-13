@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Series } from '../lib/series';
+import { setCurrentSymbol } from '../lib/current';
 import { ChartEngine, Stats } from '../lib/render/engine';
 import { Feed, Status, apiBase } from '../lib/transport';
 import { MSG_BAR_CLOSE, MSG_BAR_UPD, MSG_SNAPSHOT, TF_MS } from '../lib/proto';
@@ -83,10 +84,12 @@ export default function Chart() {
     feedRef.current = feed;
     feed.subscribe(symbol, tf);
 
-    // Debug handle. Lets us check from the console that the browser's
-    // indicator mirror agrees with the server's, and probe frame cost during
-    // a demo without wiring up a UI for it.
-    (window as unknown as Record<string, unknown>).__aether = { series, engine, feed };
+    // There used to be a `window.__aether` handle here, holding the
+    // engine, the socket and the whole series, so we could poke at them
+    // from the console. Convenient, and exactly the thing the brief means
+    // by keeping raw series out of globals: anything running on this page
+    // could have read all 200,000 bars off it. The numbers it existed to
+    // show are on the perf panel instead.
 
     const agent = new AgentChannel({
       onAnnos: (list: Anno[]) => { engine.setAnnos(list); setAnnos(list.length); },
@@ -119,6 +122,7 @@ export default function Chart() {
 
   // symbol / timeframe changes
   useEffect(() => {
+    setCurrentSymbol(symbol);
     engineRef.current?.setTimeframe(TF_MS[tf] ?? 60_000);
     feedRef.current?.subscribe(symbol, tf);
     engineRef.current?.setAnnos([]);

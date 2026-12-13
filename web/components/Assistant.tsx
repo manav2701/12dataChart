@@ -15,6 +15,7 @@
  * expressions answer that without a word of UI copy.
  */
 
+import { currentPair } from '../lib/current';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Avatar, { type Emotion } from './Avatar';
 import { apiBase } from '../lib/transport';
@@ -150,8 +151,7 @@ export default function Assistant() {
     setOffer(null);
     if (o.goto) { window.location.href = o.goto; return; }
     if (!o.cmd) return;
-    const sym = (window as unknown as { __aether?: { chart?: { getSymbol?: () => string } } })
-      .__aether?.chart?.getSymbol?.() ?? 'BTC/USD';
+    const sym = currentPair();
     try {
       await fetch(`${apiBase()}/v1/view/${sym.replace('/', '-')}`, {
         method: 'POST',

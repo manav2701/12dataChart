@@ -1,3 +1,4 @@
+import type { ChartType } from './styles';
 import { Series } from '../series';
 import { IndicatorSet, Spec } from '../indicators';
 import { Cloud, Forecast } from '../horizon';
@@ -47,6 +48,19 @@ export class ChartEngine {
   private forward = 0;
   private ghosts = false;
   private v: View = { i0: 0, span: 240, pMin: 0, pMax: 1 };
+  /**
+   * Take the next price range outright instead of easing into it.
+   *
+   * Easing is right for a live tick, where a jumping axis is a distraction.
+   * It is wrong for the first paint and for a jump to a new symbol or
+   * timeframe, where there is no previous range to ease FROM: the scale
+   * then crawls up from zero over a dozen frames and the candles sit off
+   * the top of the canvas until it arrives. On a throttled tab -- a
+   * background window, a slow phone -- that is seconds of blank chart.
+   * The brief calls this a layout jump, and it is.
+   */
+  private snapPrice = true;
+  private type: ChartType = 'candlestick';
   private cross: Cross = { x: 0, y: 0, on: false };
 
   private dirtyBg = true;
@@ -103,13 +117,34 @@ export class ChartEngine {
 
   private mk(z: number) {
     const c = document.createElement('canvas');
-    c.style.cssText = `position:absolute;inset:0;width:100%;height:100%;z-index:${z}`;
+    // touch-action:none is what stops the browser claiming a drag as a
+    // page scroll or a pinch as a page zoom before we ever see it.
+    c.style.cssText =
+      `position:absolute;inset:0;width:100%;height:100%;z-index:${z};touch-action:none`;
     if (z === 2) c.style.cursor = 'crosshair';
     this.host.appendChild(c);
     return c;
   }
 
+  setChartType(t: ChartType) {
+    if (this.type === t) return;
+    this.type = t;
+    this.invalidate(true);
+  }
+
+  /** Bar indices currently on screen, clamped to what the series holds. */
+  visibleRange() {
+    const first = Math.max(0, Math.floor(this.v.i0));
+    const last = Math.min(Math.max(0, this.series.len - 1), Math.ceil(this.v.i0 + this.v.span));
+    return { first, last: Math.max(first, last) };
+  }
+
+  get chartType() {
+    return this.type;
+  }
+
   setTimeframe(ms: number) {
+    this.snapPrice = true;
     this.tfMs = ms;
     this.resetView();
   }
@@ -177,6 +212,7 @@ export class ChartEngine {
 
   /** Snap back to the right edge showing the most recent `span` bars. */
   resetView() {
+    this.snapPrice = true;
     this.v.span = Math.min(Math.max(60, this.series.len), 240);
     this.v.i0 = Math.max(0, this.series.len - this.v.span + this.room());
     this.follow = true;
@@ -289,15 +325,69 @@ export class ChartEngine {
       this.invalidate(true);
     }, { passive: false });
 
+    // Touch. Pointer events give us one-finger pan for free, but a second
+    // finger has to be tracked by hand: the browser's own pinch would zoom
+    // the page, which on a chart is never what the finger meant. Hence
+    // touch-action: none on the canvas and the bookkeeping below.
+    const live = new Map<number, { x: number; y: number }>();
+    let pinch = 0;
+    let pinchSpan = 0;
+    let pinchAnchor = 0;
+
+    const spread = () => {
+      const [a, b] = [...live.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    const midpoint = () => {
+      const [a, b] = [...live.values()];
+      return (a.x + b.x) / 2;
+    };
+
     el.addEventListener('pointerdown', (e) => {
+      live.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      el.setPointerCapture(e.pointerId);
+
+      if (live.size === 2) {
+        // A pinch starting cancels the pan the first finger began, or the
+        // chart lurches sideways as the fingers spread.
+        this.dragging = false;
+        pinch = spread();
+        pinchSpan = this.v.span;
+        const rect = el.getBoundingClientRect();
+        pinchAnchor = xToIdx(midpoint() - rect.left, this.g, this.v);
+        return;
+      }
+      if (live.size > 2) return;
+
       this.dragging = true;
       this.dragX = e.clientX;
       this.dragI0 = this.v.i0;
-      el.setPointerCapture(e.pointerId);
       el.style.cursor = 'grabbing';
     });
 
     el.addEventListener('pointermove', (e) => {
+      if (live.has(e.pointerId)) live.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (live.size === 2 && pinch > 0) {
+        const now = spread();
+        if (now > 0) {
+          const span = Math.min(
+            Math.max(20, (pinchSpan * pinch) / now),
+            Math.max(60, this.series.len),
+          );
+          // Keep the bar between the fingers where it is, so the chart
+          // zooms around the gesture rather than around its own edge.
+          const rect = el.getBoundingClientRect();
+          const mid = midpoint() - rect.left;
+          const frac = this.g.plotW > 0 ? mid / this.g.plotW : 0.5;
+          this.v.i0 = pinchAnchor - frac * span;
+          this.v.span = span;
+          this.clampView();
+          this.invalidate(true);
+        }
+        return;
+      }
+
       const rect = el.getBoundingClientRect();
       this.cross.x = e.clientX - rect.left;
       this.cross.y = e.clientY - rect.top;
@@ -313,9 +403,20 @@ export class ChartEngine {
     });
 
     const end = (e: PointerEvent) => {
+      live.delete(e.pointerId);
+      try { el.releasePointerCapture(e.pointerId); } catch {}
+      if (live.size < 2) pinch = 0;
+      // Lifting one finger of a pinch should not start a pan from a stale
+      // origin, so the surviving finger re-anchors.
+      if (live.size === 1) {
+        const [only] = [...live.values()];
+        this.dragging = true;
+        this.dragX = only.x;
+        this.dragI0 = this.v.i0;
+        return;
+      }
       if (!this.dragging) return;
       this.dragging = false;
-      try { el.releasePointerCapture(e.pointerId); } catch {}
       el.style.cursor = 'crosshair';
     };
     el.addEventListener('pointerup', end);
@@ -385,6 +486,12 @@ export class ChartEngine {
     const pad = (hi - lo) * 0.08 || hi * 0.001 || 1;
     const tMin = lo - pad;
     const tMax = hi + pad;
+    if (this.snapPrice) {
+      this.snapPrice = false;
+      this.v.pMin = tMin;
+      this.v.pMax = tMax;
+      return;
+    }
     // ease toward the target so the scale does not jitter on every tick
     const a = this.dirtyBg ? 0.5 : 0.25;
     this.v.pMin += (tMin - this.v.pMin) * a;
@@ -400,16 +507,22 @@ export class ChartEngine {
     if (s.len === 0) return;
 
     if (this.v.span < 1) this.v.span = 240;
+
+    const t0 = performance.now();
+    // Before the scale, not after. The price scale takes the indicators
+    // into account, so computing it against last frame's buffers scales
+    // the chart to numbers that are about to be replaced. Harmless while
+    // a chart sits on one symbol, and badly wrong the frame after a
+    // switch: ETH candles scaled to a leftover BTC moving average, with
+    // the real series flattened against the bottom of the canvas.
+    this.inds.recompute(s);
+
     const before = { lo: this.v.pMin, hi: this.v.pMax };
     this.autoPrice();
     if (before.lo !== this.v.pMin || before.hi !== this.v.pMax) {
       this.dirtyBg = true;
       this.dirtyMain = true;
     }
-
-    const t0 = performance.now();
-    // No-op unless the series grew or the set changed.
-    this.inds.recompute(s);
     if (this.dirtyBg) { drawGrid(this.bgc, this.g, this.v, s, this.tfMs); this.dirtyBg = false; }
     // The crossfade has to keep painting for its own 300ms even when no
     // data arrived, or the cloud freezes halfway through the blend.
@@ -425,7 +538,7 @@ export class ChartEngine {
       // hid them, which left the one view in the product that can actually
       // be checked showing nothing to check.
       drawHorizon(this.mainc, this.g, this.v, s, this.fc, this.cloud, this.ghosts);
-      drawCandles(this.mainc, this.g, this.v, s);
+      drawCandles(this.mainc, this.g, this.v, s, this.type);
       drawOverlays(this.mainc, this.g, this.v, s, this.inds.lines);
       this.dirtyMain = false;
     }
