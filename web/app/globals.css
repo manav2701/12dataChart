@@ -1372,3 +1372,51 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 .st-table tr.st-bad td { color: #e5484d; }
 .st-verdict { margin-top: 18px; font-size: 14px; color: #26a96c; }
 .st-verdict.st-bad { color: #e5484d; }
+
+/* ============================================================
+   Phones.
+
+   The canvas was always fine on a phone -- it is a canvas, it fills
+   what it is given, and pinch works. The chrome around it was not:
+   the nav, the timeframe strip and the price axis all ran off the
+   right edge, so the one number a person opens a chart to read was
+   the one piece they could not see.
+
+   Nothing here hides a control. The toolbar scrolls sideways instead
+   of wrapping, because wrapping it to three rows eats the chart, and
+   on a touch screen a sideways scroll is a thing fingers already do.
+   ============================================================ */
+@media (max-width: 720px) {
+  .shell { grid-template-rows: 42px 1fr; }
+  .shell-bar { gap: 14px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
+  .shell-bar::-webkit-scrollbar { display: none; }
+  .shell-nav { gap: 14px; }
+  .shell-bar .pick-note { display: none; }
+  .shell-mark { flex: none; }
+
+  .term-top {
+    flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 6px 10px;
+    scrollbar-width: none;
+  }
+  .term-top::-webkit-scrollbar { display: none; }
+  .term-top > * { flex: none; }
+  .seg.seg-wrap { flex-wrap: nowrap; }
+  /* The last price is the point of the screen: it leads instead of
+     being pushed to an edge that is no longer there. */
+  .term-last { margin-left: 0; order: -1; font-size: 15px; }
+  .term-stats { display: none; }
+
+  /* The dock covered most of a phone screen. It gets a third of it,
+     and the chart keeps the rest. */
+  .as {
+    right: 8px; left: 8px; bottom: 8px; width: auto;
+    max-height: min(320px, 42vh);
+  }
+}
+
+/* Landscape on a phone is almost all chart: the dock would leave two
+   centimetres of candles, so it steps aside. */
+@media (max-height: 460px) and (orientation: landscape) {
+  .as { max-height: 78vh; width: 300px; left: auto; }
+  .term-top { padding: 4px 10px; }
+}
