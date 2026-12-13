@@ -1,3 +1,4 @@
+pub mod automations;
 pub mod chat;
 pub mod horizon;
 pub mod mcp;

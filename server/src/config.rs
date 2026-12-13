@@ -30,6 +30,13 @@ pub struct Config {
     pub gemini_live_model: String,
     /// Prebuilt voice name. Puck reads as a person rather than an airport.
     pub gemini_voice: String,
+
+    /// Outbound email for automations, via Resend's HTTP API. Unset is a
+    /// supported state: the rule still fires, the activity feed still
+    /// records it, and the delivery line says email was not configured
+    /// rather than pretending a message was sent.
+    pub resend_key: Option<String>,
+    pub email_from: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,6 +83,9 @@ impl Config {
             gemini_live_model: env("GEMINI_LIVE_MODEL")
                 .unwrap_or_else(|| "gemini-3.8-live".into()),
             gemini_voice: env("GEMINI_VOICE").unwrap_or_else(|| "Puck".into()),
+            resend_key: env("RESEND_API_KEY"),
+            email_from: env("EMAIL_FROM")
+                .unwrap_or_else(|| "Aether <onboarding@resend.dev>".into()),
             synth_history_bars: env("SYNTH_HISTORY")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(120_000),

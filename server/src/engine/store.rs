@@ -47,6 +47,8 @@ pub struct Hub {
     pub anno: AnnoStore,
     /// One cached forward ensemble and calibration record per symbol.
     pub horizon: Vec<HorizonSlot>,
+    /// Watch conditions and what to do when they hold.
+    pub autos: crate::engine::automation::AutomationStore,
     seq: std::sync::atomic::AtomicU32,
 }
 
@@ -67,6 +69,7 @@ impl Hub {
         Arc::new(Hub {
             metrics: Metrics::new(),
             anno: AnnoStore::new(Annotations::new(symbols.len())),
+            autos: crate::engine::automation::AutomationStore::new(),
             horizon: (0..symbols.len()).map(|_| HorizonSlot::default()).collect(),
             stores,
             index,

@@ -1,5 +1,6 @@
 pub mod aggregator;
 pub mod annotations;
+pub mod automation;
 pub mod calibration;
 pub mod draw;
 pub mod horizon;

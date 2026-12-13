@@ -67,6 +67,11 @@ async fn main() -> anyhow::Result<()> {
     let index = format!("{static_dir}/index.html");
     let serve = ServeDir::new(&static_dir).fallback(ServeFile::new(index));
 
+    let cfg_arc = Arc::new(cfg.clone());
+
+    // Watch conditions in the background, from boot.
+    api::automations::spawn(hub.clone(), cfg_arc.clone());
+
     let app = Router::new()
         .route("/health", get(api::rest::health))
         .route("/v1/symbols", get(api::rest::symbols))
@@ -114,7 +119,14 @@ async fn main() -> anyhow::Result<()> {
                 .route("/v1/chat", axum::routing::post(api::chat::chat))
                 // Live voice needs the Gemini key, so it rides with chat.
                 .route("/v1/voice", get(api::voice::handler))
-                .with_state((hub.clone(), Arc::new(cfg.clone()))),
+                // Automations need the config too: outbound email.
+                .route("/v1/automations", get(api::automations::list)
+                    .post(api::automations::create))
+                .route("/v1/automations/templates", get(api::automations::templates))
+                .route("/v1/automations/activity", get(api::automations::activity))
+                .route("/v1/automations/{id}", axum::routing::patch(api::automations::patch)
+                    .delete(api::automations::delete))
+                .with_state((hub.clone(), cfg_arc.clone())),
         )
         .fallback_service(serve)
         .layer(CorsLayer::permissive());
