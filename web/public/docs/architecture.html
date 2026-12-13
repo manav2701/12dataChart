@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Horizon — Architecture</title>
+<style>
+  @page { size: A4 portrait; margin: 0; }
+  :root{
+    --bg:#06070b; --panel:#0b0d13; --elev:#151822; --line:#1e2230;
+    --text:#fbfcff; --dim:#8a90a0; --faint:#565c6b;
+    --accent:#c087aa; --accent-soft:#d9afc9; --cone:#7e9ee4; --warm:#d4a373;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#000;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+  .page{
+    width:210mm;height:297mm;background:var(--bg);color:var(--text);
+    padding:14mm 13mm;margin:0 auto 6mm;position:relative;overflow:hidden;
+    display:flex;flex-direction:column;
+  }
+  .head{display:flex;align-items:center;justify-content:space-between;
+        border-bottom:1px solid var(--line);padding-bottom:7px;margin-bottom:11px}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:650;font-size:15px;letter-spacing:-.01em}
+  .brand img{width:24px;height:24px}
+  .brand .tag{color:var(--faint);font-weight:400;font-size:10.5px;letter-spacing:.06em;
+              text-transform:uppercase;margin-left:4px}
+  .pg{color:var(--faint);font-size:10px;letter-spacing:.07em;text-transform:uppercase}
+  h1{font-size:19px;margin:0 0 3px;letter-spacing:-.018em}
+  .sub{color:var(--dim);font-size:10.8px;line-height:1.5;margin:0 0 11px;max-width:86%}
+  h2{font-size:11.5px;margin:13px 0 6px;letter-spacing:.05em;text-transform:uppercase;color:var(--accent-soft)}
+  .foot{margin-top:auto;border-top:1px solid var(--line);padding-top:6px;
+        color:var(--faint);font-size:9px;display:flex;justify-content:space-between}
+  svg{display:block}
+  .n{font-family:"JetBrains Mono",ui-monospace,monospace}
+
+  table{width:100%;border-collapse:collapse;font-size:9.4px}
+  th{text-align:left;color:var(--faint);font-weight:600;font-size:8.5px;letter-spacing:.08em;
+     text-transform:uppercase;padding:0 8px 5px 0;border-bottom:1px solid var(--line)}
+  td{padding:5.5px 8px 5.5px 0;border-bottom:1px solid #12141c;color:var(--dim);vertical-align:top;line-height:1.42}
+  td.k{color:var(--text);font-weight:600;width:33%}
+  td.k em{display:block;font-style:normal;font-weight:400;color:var(--faint);font-size:8.3px;margin-top:1px}
+  .tick{color:var(--accent-soft)}
+</style></head><body>
+
+<!-- ======================= PAGE 1 ======================= -->
+<section class="page">
+  <div class="head">
+    <div class="brand"><img src="/brand/mark.svg" alt="">Horizon
+      <span class="tag">Look Beyond the Line</span></div>
+    <div class="pg">Architecture &nbsp;/&nbsp; 1 of 2</div>
+  </div>
+
+  <h1>One tick in, seven timeframes updated, two readers served</h1>
+  <p class="sub">Every box below is code in this repository. The path a single trade takes
+    from the exchange to a pixel is the path on the left; the same store answers an agent
+    on the right, from the same bytes, with no second pipeline to keep in step.</p>
+
+  <svg viewBox="0 0 700 568" width="100%" role="img" aria-label="Horizon data path">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M0 0 L10 5 L0 10 z" fill="#565c6b"/>
+      </marker>
+      <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M0 0 L10 5 L0 10 z" fill="#c087aa"/>
+      </marker>
+      <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M0 0 L10 5 L0 10 z" fill="#7e9ee4"/>
+      </marker>
+      <style>
+        .bx{fill:#0b0d13;stroke:#1e2230;stroke-width:1}
+        .bxa{fill:#151822;stroke:#3a2c38;stroke-width:1}
+        .band{fill:none;stroke:#1e2230;stroke-width:1;stroke-dasharray:3 3}
+        .t{fill:#fbfcff;font:600 11px Inter,sans-serif}
+        .s{fill:#8a90a0;font:400 9px Inter,sans-serif}
+        .m{fill:#d9afc9;font:500 8.5px "JetBrains Mono",monospace}
+        .lbl{fill:#565c6b;font:600 8.5px Inter,sans-serif;letter-spacing:.11em}
+        .ln{stroke:#565c6b;stroke-width:1.2;fill:none;marker-end:url(#a)}
+        .lp{stroke:#c087aa;stroke-width:1.5;fill:none;marker-end:url(#ap)}
+        .lb{stroke:#7e9ee4;stroke-width:1.5;fill:none;marker-end:url(#ab)}
+        .note{fill:#565c6b;font:400 8.5px Inter,sans-serif}
+      </style>
+    </defs>
+
+    <!-- ---------- upstream ---------- -->
+    <text class="lbl" x="0" y="11">UPSTREAM</text>
+    <rect class="bx" x="0"   y="18" width="214" height="42" rx="7"/>
+    <text class="t" x="12" y="36">Twelve Data WebSocket</text>
+    <text class="s" x="12" y="50">trades, not candles &middot; 3-connection cap</text>
+    <rect class="bx" x="228" y="18" width="200" height="42" rx="7"/>
+    <text class="t" x="240" y="36">Twelve Data REST</text>
+    <text class="s" x="240" y="50">history backfill, 5 000-row pages</text>
+    <rect class="bx" x="442" y="18" width="258" height="42" rx="7"/>
+    <text class="t" x="454" y="36">Synthetic source</text>
+    <text class="s" x="454" y="50">same trait, deterministic &mdash; demos and tests offline</text>
+
+    <path class="ln" d="M107 60 L107 86"/><path class="ln" d="M328 60 L328 86"/>
+    <path class="ln" d="M571 60 L571 86"/>
+
+    <!-- ---------- feed ---------- -->
+    <text class="lbl" x="0" y="103">FEED &nbsp;·&nbsp; feed/source.rs</text>
+    <rect class="bxa" x="0" y="110" width="700" height="44" rx="7"/>
+    <text class="t" x="12" y="130">trait TickSource</text>
+    <text class="s" x="118" y="130">one interface, three implementations &mdash; the upstream can be swapped without the engine knowing</text>
+    <text class="m" x="12" y="145">twelvedata_ws.rs &middot; rest.rs &middot; synthetic.rs &nbsp;&nbsp;|&nbsp;&nbsp; heartbeat, backoff, resubscribe on reconnect</text>
+
+    <path class="lp" d="M350 154 L350 182"/>
+    <text class="note" x="358" y="172">Tick { t, price, day_volume }</text>
+
+    <!-- ---------- engine ---------- -->
+    <text class="lbl" x="0" y="199">ENGINE &nbsp;·&nbsp; the single source of truth</text>
+    <rect class="band" x="0" y="206" width="700" height="150" rx="8"/>
+
+    <rect class="bx" x="12" y="220" width="196" height="56" rx="7"/>
+    <text class="t" x="24" y="240">aggregator.rs</text>
+    <text class="s" x="24" y="254">folds one tick into 7 timeframes</text>
+    <text class="s" x="24" y="266">late tick &rarr; corrects in place</text>
+
+    <rect class="bx" x="222" y="220" width="196" height="56" rx="7"/>
+    <text class="t" x="234" y="240">ring.rs &nbsp;&times;7</text>
+    <text class="s" x="234" y="254">fixed-capacity ring of Bar</text>
+    <text class="m" x="234" y="266">#[repr(C)] 48 bytes, no realloc</text>
+
+    <rect class="bx" x="432" y="220" width="256" height="56" rx="7"/>
+    <text class="t" x="444" y="240">store.rs &mdash; SymbolStore</text>
+    <text class="s" x="444" y="254">1s 5s 1m 5m 15m 1h 1d per symbol</text>
+    <text class="s" x="444" y="266">one owner; nothing else holds bars</text>
+
+    <path class="ln" d="M208 248 L220 248"/><path class="ln" d="M418 248 L430 248"/>
+
+    <rect class="bx" x="12" y="290" width="160" height="52" rx="7"/>
+    <text class="t" x="24" y="308">indicators.rs</text>
+    <text class="s" x="24" y="322">EMA RSI ATR VWAP</text>
+    <text class="s" x="24" y="334">Bollinger, incremental</text>
+
+    <rect class="bx" x="184" y="290" width="150" height="52" rx="7"/>
+    <text class="t" x="196" y="308">state.rs &middot; levels.rs</text>
+    <text class="s" x="196" y="322">regime, volatility pct</text>
+    <text class="s" x="196" y="334">swing highs and lows</text>
+
+    <rect class="bx" x="346" y="290" width="170" height="52" rx="7"/>
+    <text class="t" x="358" y="308">horizon.rs</text>
+    <text class="s" x="358" y="322">forecast cloud + hindcast</text>
+    <text class="s" x="358" y="334">calibration.rs scores it</text>
+
+    <rect class="bx" x="528" y="290" width="160" height="52" rx="7"/>
+    <text class="t" x="540" y="308">chaos.rs</text>
+    <text class="s" x="540" y="322">drop / duplicate / reorder</text>
+    <text class="s" x="540" y="334">at the socket, never the store</text>
+
+    <path class="lp" d="M240 356 L240 392"/>
+    <path class="lb" d="M470 356 L470 392"/>
+
+    <!-- ---------- api ---------- -->
+    <text class="lbl" x="0" y="409">API &nbsp;·&nbsp; two readers, one store</text>
+
+    <rect class="bxa" x="0" y="416" width="340" height="72" rx="7"/>
+    <text class="t" x="14" y="436">Humans &mdash; binary, <tspan class="m">/ws</tspan></text>
+    <text class="s" x="14" y="451">8-byte header + 48-byte bar, little endian</text>
+    <text class="m" x="14" y="465">[type][tf][sym:u16][seq:u32]</text>
+    <text class="s" x="14" y="479">per-channel seq &rarr; gap detected &rarr; snapshot resync</text>
+
+    <rect class="bxa" x="360" y="416" width="340" height="72" rx="7"/>
+    <text class="t" x="374" y="436">Agents &mdash; JSON</text>
+    <text class="m" x="374" y="451">/v1/chart /v1/horizon /v1/stream (SSE)</text>
+    <text class="m" x="374" y="465">/mcp &middot; /openapi.json &middot; /llms.txt</text>
+    <text class="s" x="374" y="479">discoverable, typed, and writable &mdash; not a screenshot</text>
+
+    <path class="lp" d="M170 488 L170 516"/>
+    <path class="lb" d="M530 488 L530 516"/>
+
+    <!-- ---------- clients ---------- -->
+    <rect class="bx" x="0" y="522" width="340" height="44" rx="7"/>
+    <text class="t" x="14" y="540">Browser &mdash; transport.ts &rarr; Series &rarr; ChartEngine</text>
+    <text class="s" x="14" y="554">parallel Float64Arrays &middot; 3 canvases &middot; one rAF, dirty flags</text>
+
+    <rect class="bx" x="360" y="522" width="340" height="44" rx="7"/>
+    <text class="t" x="374" y="540">Any agent &mdash; Claude, a script, a cron</text>
+    <text class="s" x="374" y="554">reads the same bars the chart drew, with the forecast attached</text>
+  </svg>
+
+
+  <h2>When the feed misbehaves</h2>
+  <table>
+    <tr><th>What goes wrong</th><th>What Horizon does about it</th></tr>
+    <tr><td class="k">The same frame arrives twice<em>duplicate</em></td>
+        <td>The bar is written at its timestamp, not appended. A repeat overwrites itself and the series length does not move.</td></tr>
+    <tr><td class="k">Frames arrive out of order<em>reordered</em></td>
+        <td>A sequence number <span class="tick">below</span> the expected one is a late frame, applied in place. It is not treated as a gap, so no snapshot is fetched &mdash; an earlier build downloaded one every time and the counter proved it.</td></tr>
+    <tr><td class="k">Frames are lost<em>gap</em></td>
+        <td>A sequence number <span class="tick">above</span> the expected one is the only thing that triggers a resync: one snapshot, then incremental again. The count is on screen, not in a log.</td></tr>
+    <tr><td class="k">The socket dies<em>disconnect</em></td>
+        <td>Exponential backoff, resubscribe, snapshot on reconnect. The chart keeps its view; it does not jump to the right edge.</td></tr>
+    <tr><td class="k">A trade arrives after its bar closed<em>late tick</em></td>
+        <td>High and low are extended and volume is added. <span class="tick">The close is not moved</span> &mdash; the close is the last trade by time, and a straggler is not that trade.</td></tr>
+    <tr><td class="k">A trade is older than the ring<em>unplaceable</em></td>
+        <td>Counted and surfaced as &ldquo;too old to place&rdquo;. Nothing is discarded quietly; a number you cannot see is a number nobody checks.</td></tr>
+  </table>
+  <p class="sub" style="margin:9px 0 0;font-size:9.2px;color:var(--faint)">All six are reproducible on demand: <span class="tick">chaos.rs</span> injects them at the socket and never at the store, so the chart can be broken on stage and the data behind it stays correct.</p>
+
+  <div class="foot"><span>Horizon &mdash; Look Beyond the Line</span>
+    <span>horizon-charts.fly.dev &nbsp;·&nbsp; github.com/manav2701/12dataChart</span></div>
+</section>
+
+<!-- ======================= PAGE 2 ======================= -->
+<section class="page">
+  <div class="head">
+    <div class="brand"><img src="/brand/mark.svg" alt="">Horizon
+      <span class="tag">Look Beyond the Line</span></div>
+    <div class="pg">Architecture &nbsp;/&nbsp; 2 of 2</div>
+  </div>
+
+  <h1>Three layers that do not know about each other</h1>
+  <p class="sub">Portability is not a promise in a README; it is an import rule the build
+    enforces. Each layer may import only downwards. The render layer is the only code that
+    knows a browser exists, which is what makes a Flutter or native port a rewrite of one
+    layer rather than of the product.</p>
+
+  <svg viewBox="0 0 700 196" width="100%" role="img" aria-label="The three layers">
+    <defs><style>
+      .bx2{fill:#0b0d13;stroke:#1e2230;stroke-width:1}
+      .t2{fill:#fbfcff;font:600 11.5px Inter,sans-serif}
+      .s2{fill:#8a90a0;font:400 9px Inter,sans-serif}
+      .m2{fill:#d9afc9;font:500 8.5px "JetBrains Mono",monospace}
+      .k{fill:#565c6b;font:600 8.5px Inter,sans-serif;letter-spacing:.11em}
+      .ar{stroke:#c087aa;stroke-width:1.4;fill:none;marker-end:url(#ap)}
+      .x{fill:#b4608f;font:600 9px Inter,sans-serif}
+    </style></defs>
+
+    <rect class="bx2" x="0" y="4" width="700" height="52" rx="7"/>
+    <text class="k" x="14" y="20">LAYER 3 &nbsp;·&nbsp; RENDERING &mdash; the only layer that knows about a browser</text>
+    <text class="m2" x="14" y="36">render/engine.ts &nbsp; render/layers.ts &nbsp; render/styles.ts &nbsp; render/drawings.ts</text>
+    <text class="s2" x="14" y="49">Canvas 2D, three stacked surfaces (background, main, effects), one requestAnimationFrame for all of them.</text>
+
+    <rect class="bx2" x="0" y="72" width="700" height="52" rx="7"/>
+    <text class="k" x="14" y="88">LAYER 2 &nbsp;·&nbsp; DATA AND TIME &mdash; pure functions, no DOM, no network</text>
+    <text class="m2" x="14" y="104">series.ts &nbsp; indicators.ts &nbsp; unusual.ts &nbsp; replay.ts &nbsp; proto.ts</text>
+    <text class="s2" x="14" y="117">Parallel Float64Arrays, binary search by time, bar maths. Runs unchanged under Node &mdash; which is how it is tested.</text>
+
+    <rect class="bx2" x="0" y="140" width="700" height="52" rx="7"/>
+    <text class="k" x="14" y="156">LAYER 1 &nbsp;·&nbsp; CHART STATE &mdash; what is on screen, independent of how it is drawn</text>
+    <text class="m2" x="14" y="172">transport.ts &nbsp; viewcmd.ts &nbsp; current.ts &nbsp; theme.ts</text>
+    <text class="s2" x="14" y="185">Symbol, timeframe, visible window, connection health. A port replaces layer 3 and keeps 1 and 2 intact.</text>
+  </svg>
+
+  <h2>The frame on the wire</h2>
+  <svg viewBox="0 0 700 108" width="100%" role="img" aria-label="Binary frame layout">
+    <defs><style>
+      .f{fill:#151822;stroke:#3a2c38;stroke-width:1}
+      .fb{fill:#0b0d13;stroke:#1e2230;stroke-width:1}
+      .fl{fill:#fbfcff;font:600 9.5px "JetBrains Mono",monospace}
+      .fs{fill:#565c6b;font:400 8px Inter,sans-serif}
+      .cap{fill:#8a90a0;font:400 9px Inter,sans-serif}
+    </style></defs>
+    <rect class="f" x="0"   y="6" width="78"  height="34" rx="4"/><text class="fl" x="20" y="27">type</text><text class="fs" x="30" y="52">u8</text>
+    <rect class="f" x="84"  y="6" width="70"  height="34" rx="4"/><text class="fl" x="106" y="27">tf</text><text class="fs" x="110" y="52">u8</text>
+    <rect class="f" x="160" y="6" width="96"  height="34" rx="4"/><text class="fl" x="188" y="27">sym</text><text class="fs" x="190" y="52">u16</text>
+    <rect class="f" x="262" y="6" width="104" height="34" rx="4"/><text class="fl" x="294" y="27">seq</text><text class="fs" x="296" y="52">u32</text>
+    <rect class="fb" x="372" y="6" width="328" height="34" rx="4"/>
+    <text class="fl" x="400" y="27">t, open, high, low, close, volume</text><text class="fs" x="480" y="52">48 bytes, #[repr(C)]</text>
+    <text class="cap" x="0" y="74">8-byte header, then the bar exactly as it sits in the server's ring. The browser reads it straight into the</text>
+    <text class="cap" x="0" y="88">Float64Array the renderer already draws from &mdash; there is no intermediate object, which is the whole argument</text>
+    <text class="cap" x="0" y="102">for the format. <tspan fill="#d9afc9">seq</tspan> is per channel: a gap triggers one snapshot, a late frame is applied in place and does not.</text>
+  </svg>
+
+  <h2>What happens on every frame</h2>
+  <svg viewBox="0 0 700 86" width="100%" role="img" aria-label="Render loop">
+    <defs><style>
+      .rb{fill:#0b0d13;stroke:#1e2230;stroke-width:1}
+      .rt{fill:#fbfcff;font:600 10px Inter,sans-serif}
+      .rs{fill:#8a90a0;font:400 8.5px Inter,sans-serif}
+    </style></defs>
+    <rect class="rb" x="0"   y="4" width="128" height="50" rx="6"/>
+    <text class="rt" x="12" y="24">frame fires</text><text class="rs" x="12" y="40">one rAF, shared</text>
+    <path class="ar" d="M128 29 L148 29"/>
+    <rect class="rb" x="152" y="4" width="146" height="50" rx="6"/>
+    <text class="rt" x="164" y="24">dirty flags?</text><text class="rs" x="164" y="40">nothing changed &rarr; return</text>
+    <path class="ar" d="M298 29 L318 29"/>
+    <rect class="rb" x="322" y="4" width="160" height="50" rx="6"/>
+    <text class="rt" x="334" y="24">slice the window</text><text class="rs" x="334" y="40">binary search, not a filter</text>
+    <path class="ar" d="M482 29 L502 29"/>
+    <rect class="rb" x="506" y="4" width="194" height="50" rx="6"/>
+    <text class="rt" x="518" y="24">draw what fits</text><text class="rs" x="518" y="40">one column per pixel, never per bar</text>
+    <text class="rs" x="0" y="76">100 000 bars in memory, about 240 columns drawn: the cost of a frame follows the width of the canvas, not the size of the series.</text>
+  </svg>
+
+  <h2>Measured, in this browser, on this machine</h2>
+  <svg viewBox="0 0 700 118" width="100%" role="img" aria-label="Headline numbers">
+    <defs><style>
+      .nb{fill:#0b0d13;stroke:#1e2230;stroke-width:1}
+      .nv{fill:#c087aa;font:650 19px "JetBrains Mono",monospace}
+      .nl{fill:#fbfcff;font:600 9.5px Inter,sans-serif}
+      .nd{fill:#565c6b;font:400 8px Inter,sans-serif}
+    </style></defs>
+    <rect class="nb" x="0"   y="0" width="168" height="54" rx="6"/>
+    <text class="nv" x="14" y="26">96.5 ns</text><text class="nl" x="14" y="40">per tick, 7 timeframes</text><text class="nd" x="14" y="50">Rust; Go 123.6, Node 975.8</text>
+    <rect class="nb" x="178" y="0" width="168" height="54" rx="6"/>
+    <text class="nv" x="192" y="26">32 ms</text><text class="nl" x="192" y="40">100 000 candles drawn</text><text class="nd" x="192" y="50">Lightweight Charts: 612 ms</text>
+    <rect class="nb" x="356" y="0" width="168" height="54" rx="6"/>
+    <text class="nv" x="370" y="26">60 fps</text><text class="nl" x="370" y="40">sustained while panning</text><text class="nd" x="370" y="50">worst frame 39 ms</text>
+    <rect class="nb" x="534" y="0" width="166" height="54" rx="6"/>
+    <text class="nv" x="548" y="26">2.5 &micro;s</text><text class="nl" x="548" y="40">tick to wire, p50</text><text class="nd" x="548" y="50">live, from /v1/metrics</text>
+
+    <rect class="nb" x="0"   y="64" width="344" height="52" rx="6"/>
+    <text class="nl" x="14" y="82">3 dependencies in the browser bundle</text>
+    <text class="nd" x="14" y="96">next, react, react-dom. No charting library of any kind: the</text>
+    <text class="nd" x="14" y="107">renderer is about 2 000 lines over the Canvas 2D API.</text>
+    <rect class="nb" x="356" y="64" width="344" height="52" rx="6"/>
+    <text class="nl" x="370" y="82">157 tests, 0 unsafe</text>
+    <text class="nd" x="370" y="96">115 Rust, 42 in the browser layers under Node. destroy()</text>
+    <text class="nd" x="370" y="107">verified by a page that mounts and tears down 25 times.</text>
+  </svg>
+
+
+  <h2>Five decisions, and what each one cost</h2>
+  <table>
+    <tr><th>Decision</th><th>What it cost</th><th>Why it was still right</th></tr>
+    <tr><td class="k">Write the renderer<em>no charting library</em></td>
+        <td>About 2 000 lines to write, test and own.</td>
+        <td>19&times; faster to draw 100 000 candles than the nearest competitor, and three dependencies instead of a tree.</td></tr>
+    <tr><td class="k">Binary frames<em>not JSON</em></td>
+        <td>Codecs written by hand on both ends.</td>
+        <td>No intermediate objects: bytes land in the Float64Array the renderer reads. 2.4&times; fewer bytes is the smaller half of it.</td></tr>
+    <tr><td class="k">No gRPC<em>plain WebSocket and REST</em></td>
+        <td>No generated clients, no versioned schema.</td>
+        <td>A browser cannot open a gRPC stream without a proxy, and gRPC-Web is server-streaming only &mdash; the tick path lands back on a WebSocket anyway.</td></tr>
+    <tr><td class="k">Monochrome candles<em>not red and green</em></td>
+        <td>Unfamiliar for the first ten seconds.</td>
+        <td>Red/green is the one pairing 8% of men cannot separate, and the forecast needed to be the only coloured thing on the canvas.</td></tr>
+    <tr><td class="k">Rust<em>over Go</em></td>
+        <td>A slower language to write.</td>
+        <td>Not for the 28% on the hot path, which decides nothing. For no collector pause on a path that runs millions of times an hour &mdash; which this benchmark cannot see, and we say so.</td></tr>
+  </table>
+
+  <div class="foot"><span>Horizon &mdash; Look Beyond the Line</span>
+    <span>A new age of exploring financial charts</span></div>
+</section>
+</body></html>
