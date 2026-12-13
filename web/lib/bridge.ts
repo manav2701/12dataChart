@@ -102,6 +102,34 @@ function widget(): Record<string, (...a: unknown[]) => unknown> | null {
   return (a?.widget as Record<string, (...a: unknown[]) => unknown>) ?? null;
 }
 
+/**
+ * Run `go` once the chart's data has actually been replaced.
+ *
+ * Changing symbol or interval starts an async load. Anything anchored to
+ * the bars has to wait for it: a trend line placed in the same breath as
+ * "put it on the five minute" was anchored to one-minute bar times that
+ * stopped existing a moment later, so the line was real, had sensible
+ * prices, and sat nowhere on the visible chart.
+ *
+ * It waits for the bars to change rather than for a fixed delay, because
+ * a slow load is exactly when a fixed delay is wrong.
+ */
+function whenBarsSettle(c: Chart, go: () => void): void {
+  const sig = () => {
+    const b = (c.getData?.() ?? []) as unknown as { time: number }[];
+    return b.length ? `${b.length}:${b[0].time}:${b[b.length - 1].time}` : '';
+  };
+  const before = sig();
+  const t0 = Date.now();
+  const tick = () => {
+    // Give up after a second and a half and draw anyway: a drawing in
+    // roughly the right place beats no drawing and no explanation.
+    if (sig() !== before || Date.now() - t0 > 1500) { go(); return; }
+    setTimeout(tick, 60);
+  };
+  setTimeout(tick, 60);
+}
+
 /** Read the first of these getters that exists, widget before chart. */
 function cur(names: string[]): unknown {
   const w = widget() as unknown as Record<string, unknown> | null;
@@ -179,7 +207,7 @@ export function applyToTerminal(cmd: ViewCmdLike): string | null {
   }
   if (cmd.interval) {
     const tf = TF[cmd.interval] ?? cmd.interval;
-    if (tf !== cur(['getTimeframe', 'getInterval']) && drive(['switchTimeframe', 'setTimeframe'], tf)) {
+    if (tf !== cur(['getTimeframe', 'getInterval']) && drive(['handleTimeframe', 'switchTimeframe', 'setTimeframe'], tf)) {
       said.push(tf);
     }
   }
@@ -210,8 +238,16 @@ export function applyToTerminal(cmd: ViewCmdLike): string | null {
   }
 
   if (cmd.draw) {
-    const done = cmd.draw.map((d) => drawOne(c, d)).filter(Boolean);
-    if (done.length) said.push(`drew ${done.length} ${done.length === 1 ? 'object' : 'objects'}`);
+    const todo = cmd.draw;
+    const paint = () => todo.map((d) => drawOne(c, d)).filter(Boolean);
+    if (cmd.symbol || cmd.interval) {
+      // The bars these anchor to are being replaced right now.
+      whenBarsSettle(c, paint);
+      said.push(`drew ${todo.length} ${todo.length === 1 ? 'object' : 'objects'}`);
+    } else {
+      const done = paint();
+      if (done.length) said.push(`drew ${done.length} ${done.length === 1 ? 'object' : 'objects'}`);
+    }
   }
 
   if (cmd.reset) {
@@ -243,11 +279,17 @@ function anchorsFor(c: Chart, d: DrawLike): { time: number; price: number }[] | 
   const bars = (c.getData?.() ?? []) as unknown as Bar[];
   if (!bars.length) return null;
 
-  const first = bars[0].time;
-  const last = bars[bars.length - 1].time;
-  // An unnamed window means "what I am looking at".
-  const t0 = Math.max(first, d.from_t ?? first);
-  const t1 = Math.min(last, d.to_t ?? last);
+  // An unnamed window means "what I am looking at" -- and that is the
+  // VISIBLE range, not every bar loaded. Reading the whole dataset put
+  // the swing high and low of seventeen days of history on a chart
+  // showing three hours, so the drawing was real, correctly priced, and
+  // hours off the left edge. "It says it drew a trend line and I cannot
+  // see one" was exactly right.
+  const vis = c.getVisibleTimeRange?.() as { from: number; to: number } | undefined;
+  const first = vis?.from ?? bars[0].time;
+  const last = vis?.to ?? bars[bars.length - 1].time;
+  const t0 = Math.max(bars[0].time, d.from_t ?? first);
+  const t1 = Math.min(bars[bars.length - 1].time, d.to_t ?? last);
   const win = bars.filter((b) => b.time >= t0 && b.time <= t1);
   // A window outside the loaded range would otherwise anchor at Infinity.
   if (!win.length) return null;
