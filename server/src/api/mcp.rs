@@ -290,8 +290,8 @@ pub(crate) fn tools(hub: &Hub) -> Vec<Value> {
                                         "measure", "priceRange", "dateRange", "gannFan"
                                     ]
                                 },
-                                "from_t": { "type": "integer", "description": "Window start, epoch ms." },
-                                "to_t": { "type": "integer", "description": "Window end, epoch ms." },
+                                "from_t": { "type": "integer", "description": "Epoch MILLISECONDS. OMIT THIS unless the person named a time ('from 9pm', 'since Monday'). Leave it out and the chart anchors to the swing high and low of what is currently on screen, which is what people mean. Never invent or estimate a timestamp: a guess outside the loaded range draws nothing." },
+                                "to_t": { "type": "integer", "description": "Epoch milliseconds, end of the window. Same rule as from_t: omit it unless they named a time." },
                                 "from_price": { "type": "number" },
                                 "to_price": { "type": "number" },
                                 "text": { "type": "string" }

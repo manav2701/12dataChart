@@ -242,7 +242,12 @@ export function applyToTerminal(cmd: ViewCmdLike): string | null {
     const paint = () => todo.map((d) => drawOne(c, d)).filter(Boolean);
     if (cmd.symbol || cmd.interval) {
       // The bars these anchor to are being replaced right now.
-      whenBarsSettle(c, paint);
+      whenBarsSettle(c, () => {
+        const n = paint().length;
+        if (n < todo.length) {
+          console.warn(`[aether] ${todo.length - n} drawing(s) could not be placed`);
+        }
+      });
       said.push(`drew ${todo.length} ${todo.length === 1 ? 'object' : 'objects'}`);
     } else {
       const done = paint();
@@ -290,9 +295,16 @@ function anchorsFor(c: Chart, d: DrawLike): { time: number; price: number }[] | 
   const last = vis?.to ?? bars[bars.length - 1].time;
   const t0 = Math.max(bars[0].time, d.from_t ?? first);
   const t1 = Math.min(bars[bars.length - 1].time, d.to_t ?? last);
-  const win = bars.filter((b) => b.time >= t0 && b.time <= t1);
-  // A window outside the loaded range would otherwise anchor at Infinity.
-  if (!win.length) return null;
+  let win = bars.filter((b) => b.time >= t0 && b.time <= t1);
+  // A named window with no bars in it is almost always a bad timestamp --
+  // a model once asked for January 2023 on a chart holding three hours of
+  // today. Falling back to what is on screen draws something useful and
+  // obviously wrong if it was wrong, which beats drawing nothing and
+  // reporting success.
+  if (!win.length) {
+    win = bars.filter((b) => b.time >= first && b.time <= last);
+  }
+  if (!win.length) win = bars;
 
   let hi = -Infinity, lo = Infinity, hiT = win[0].time, loT = win[0].time;
   for (const b of win) {
