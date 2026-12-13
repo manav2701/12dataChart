@@ -1766,3 +1766,26 @@ body:has(.bn), body:has(.rv) { height: auto; min-height: 100%; }
    drivers. Here the content sizes itself and the body scrolls. */
 .term-panel-side .term-panel-body { display: block; overflow-y: auto; }
 .term-panel-side .term-panel-body > * { flex: none; min-height: 0; }
+
+/* ---- hero: the product's own name first, then what it promises ------- */
+.hero-brand { display: flex; align-items: center; justify-content: center;
+  gap: 14px; margin-bottom: 10px; }
+.hero-wordmark { font-size: 44px; font-weight: 700; letter-spacing: -0.02em;
+  color: var(--ink); }
+.hero-tagline { margin: 0 0 6px; font-size: 40px; font-weight: 650;
+  letter-spacing: -0.02em; line-height: 1.1;
+  background: linear-gradient(94deg, var(--ink) 20%, var(--accent) 95%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* The old headline becomes supporting copy, so it stops competing. */
+.hero h1 { font-size: 30px; line-height: 1.22; font-weight: 600; }
+.hero-by { margin: 18px 0 0; font-size: 13px; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--dim); }
+
+/* The side panel had no inner padding: its content ran into both edges. */
+.term-panel-side .term-panel-body { padding: 4px 14px 16px; }
+
+@media (max-width: 700px) {
+  .hero-wordmark { font-size: 32px; }
+  .hero-tagline { font-size: 28px; }
+  .hero h1 { font-size: 22px; }
+}

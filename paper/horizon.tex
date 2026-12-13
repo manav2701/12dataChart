@@ -34,7 +34,7 @@
 
 \pgfplotsset{
   compact/.style={
-    width=\columnwidth, height=3.6cm,
+    width=\columnwidth, height=3.0cm,
     tick label style={font=\scriptsize},
     label style={font=\scriptsize},
     legend style={font=\scriptsize, draw=none, fill=none},
@@ -65,7 +65,7 @@ the display, so a hundred thousand candles is an expensive chart rather
 than a cheap one. Second, the chart is a terminal medium for data: once
 values are rasterised, the quantities they encode are recoverable only to
 within one device pixel, which places a hard floor on what any downstream
-reader---human or machine---can extract. We present Horizon, a charting
+reader, human or machine, can extract. We present Horizon, a charting
 engine written from first principles in which rendering cost is bounded
 by display width, the ingest path is a fixed-layout binary record, and
 the same store that feeds the canvas is exposed through a typed,
@@ -102,8 +102,8 @@ visualisation can be made to depend on the width of the viewport rather
 than the cardinality of the data, and imMens~\cite{immens} established
 the same principle for general visual querying. The second choice is
 newer in consequence. Charts are increasingly read by language models
-rather than people, and the benchmarks built for that task---ChartQA
-\cite{chartqa}, PlotQA~\cite{plotqa}---measure how well a model recovers
+rather than people, and the benchmarks built for that task (ChartQA
+\cite{chartqa}, PlotQA~\cite{plotqa}) measure how well a model recovers
 values that a renderer has already discarded. The framing is backwards:
 the limiting factor is often not the model's perception but the
 information content of the raster.
@@ -116,8 +116,8 @@ Horizon is a charting engine built to address both. Its contributions are:
       in roughly two thousand lines with no charting dependency
       (Sec.~\ref{sec:design}).
 \item An ingest path with explicit, tested semantics for the three
-      failure modes of a live feed---duplication, reordering, and
-      loss---including in-place correction of late trades that preserves
+      failure modes of a live feed (duplication, reordering, and
+      loss), including in-place correction of late trades that preserves
       close-price semantics (Sec.~\ref{sec:ingest}).
 \item A quantification of the rasterisation floor as a property of the
       rendered image, and a structured interface that bypasses it
@@ -149,7 +149,7 @@ objects, one per bar, fixing an allocation cost proportional to series
 length before any drawing occurs. \emph{Apache ECharts} is a
 general-purpose library configured into a candlestick, paying for that
 generality in bundle size and per-frame work. \emph{uPlot} is engineered
-for speed and is, as our results confirm, genuinely fast---but has no
+for speed and is, as our results confirm, genuinely fast, but has no
 OHLC primitive. \emph{Chart.js} is the clearest instance of the
 object-per-point model this work avoids, and \emph{Dygraphs} targets long
 series with its own interaction layer. None exposes the plotted data
@@ -172,14 +172,14 @@ afterthought.
 \section{System Design}\label{sec:design}
 
 Horizon separates into three layers with a strict downward import rule,
-enforced at build time (Fig.~\ref{fig:arch}). Chart state---symbol,
-timeframe, visible window, connection health---knows nothing of how a
-chart is drawn. Data and time---series storage, indicator computation,
-bar arithmetic---is pure and runs unmodified under Node, which is how it
+enforced at build time (Fig.~\ref{fig:arch}). Chart state (symbol,
+timeframe, visible window, connection health) knows nothing of how a
+chart is drawn. Data and time (series storage, indicator computation,
+bar arithmetic) is pure and runs unmodified under Node, which is how it
 is tested. Only the rendering layer references a browser. A port to
 another platform therefore replaces one layer.
 
-\begin{figure}[t]
+\begin{figure}[tb]
 \centering
 \begin{tikzpicture}[
   font=\scriptsize,
@@ -217,16 +217,16 @@ reach an agent, so there is no second pipeline to hold in step.}
 \end{figure}
 
 \subsection{Storage and the per-frame bound}
-A series is held as parallel \texttt{Float64Array}s---one per OHLCV
-field---rather than an array of objects. The visible window is located by
+A series is held as parallel \texttt{Float64Array}s, one per OHLCV
+field, rather than an array of objects. The visible window is located by
 binary search over the timestamp array, never by filtering. The draw pass
 then emits at most one column per device pixel: with $10^{5}$ bars in
 memory and a canvas 900\,px wide, roughly $240$ columns are drawn.
 Per-frame cost therefore follows canvas width, and adding history does
 not make the chart slower to animate.
 
-Three stacked canvases separate content by invalidation rate---static
-background, series, and an effects surface for the crosshair---driven by
+Three stacked canvases separate content by invalidation rate: static
+background, series, and an effects surface for the crosshair, driven by
 a single \texttt{requestAnimationFrame} loop behind dirty flags, so a
 frame in which nothing changed costs a comparison.
 
@@ -236,8 +236,8 @@ Bars cross the network as a fixed-layout record: an eight-byte header
 followed by the 48-byte \texttt{\#[repr(C)]} bar as it sits in the
 server's ring. The browser reads it directly into the
 \texttt{Float64Array} the renderer already draws from. The motivation is
-not byte count---Sec.~\ref{sec:eval} shows Protocol Buffers to be
-slightly \emph{smaller}---but the absence of an intermediate
+not byte count (Sec.~\ref{sec:eval} shows Protocol Buffers to be
+slightly \emph{smaller}), but the absence of an intermediate
 representation on the decode path.
 
 \subsection{Late data and recovery}\label{sec:ingest}
@@ -256,11 +256,54 @@ they are handled differently:
 A trade that arrives after its bar has closed extends the high and low
 and adds volume, but \emph{does not move the close}: the close is the
 last trade by time, and a straggler is not that trade. All three
-conditions are injectable at the socket---never into the store---so the
+conditions are injectable at the socket, never into the store, so the
 transport can be broken on demand while the underlying data stays
 correct.
 
 %% =====================================================================
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[compact, width=0.47\textwidth, height=3.3cm,
+  ybar, ymode=log, ymin=5, ymax=40000,
+  bar width=7pt, enlarge x limits=0.16,
+  ylabel={ns per operation (log)},
+  symbolic x coords={Rust,Go,Node,CPython},
+  xtick=data, ymajorgrids,
+  legend columns=4, legend style={at={(0.5,1.22)}, anchor=north},
+  nodes near coords, nodes near coords style={font=\tiny, rotate=90, anchor=west},
+]
+\addplot[fill=ours,   draw=rule] coordinates {(Rust,96.5) (Go,123.6) (Node,975.8) (CPython,9524.6)};
+\addplot[fill=rivalB, draw=rule] coordinates {(Rust,11.7) (Go,14.7) (Node,171.7) (CPython,1024.7)};
+\addplot[fill=rivalC, draw=rule] coordinates {(Rust,25.0) (Go,36.9) (Node,718.9) (CPython,4825.0)};
+\addplot[fill=rivalD, draw=rule] coordinates {(Rust,1467.3) (Go,675.4) (Node,893.8) (CPython,15059.7)};
+\legend{aggregate, binary encode, protobuf encode, JSON encode}
+\end{axis}
+\end{tikzpicture}
+\hfill
+\begin{tikzpicture}
+\begin{axis}[compact, width=0.45\textwidth, height=3.3cm,
+  xbar, xmin=0, xmax=150, bar width=9pt,
+  enlarge y limits=0.38,
+  xlabel={bytes on the wire, one bar},
+  symbolic y coords={JSON,Binary,Protobuf},
+  ytick=data, xmajorgrids,
+  nodes near coords, nodes near coords style={font=\scriptsize},
+]
+\addplot[fill=rivalD, draw=rule, bar shift=0pt] coordinates {(132,JSON)};
+\addplot[fill=ours,   draw=rule, bar shift=0pt] coordinates {(56,Binary)};
+\addplot[fill=accent, draw=rule, bar shift=0pt] coordinates {(52,Protobuf)};
+\end{axis}
+\end{tikzpicture}
+\caption{Left: the ingest hot path in four runtimes, three encodings.
+Rust and Go differ by 28\%, a gap on which no architectural decision
+should turn, while the interpreted runtimes differ by two orders of
+magnitude. Right: Protocol Buffers are \emph{smaller} than the fixed
+record, at $2.1\times$ the encode cost in Rust and $4.2\times$ in Node.
+The fixed layout is chosen for its decode path, not its size.}
+\label{fig:stack}
+\end{figure*}
+
 \section{Evaluation}\label{sec:eval}
 
 All measurements were taken on one machine (22-core x86-64, Windows 11,
@@ -276,7 +319,7 @@ measure the mark and not the implementation. Library download is excluded
 from this figure and reported separately, since it is a cost that an
 already-resident renderer does not pay.
 
-\begin{figure}[t]
+\begin{figure}[tb]
 \centering
 \begin{tikzpicture}
 \begin{axis}[compact,
@@ -298,7 +341,7 @@ already-resident renderer does not pay.
 \end{tikzpicture}
 \caption{First-frame cost for $10^{5}$ bars. Against the only other
 engine with a native OHLC primitive, Horizon is $19\times$ faster;
-against uPlot---a line plotter engineered for speed---the margin narrows
+against uPlot, a line plotter engineered for speed, the margin narrows
 to $1.4\times$, which is the expected and honest result.}
 \label{fig:build}
 \end{figure}
@@ -309,7 +352,7 @@ Dygraphs sustains a usable mean while producing a single
 258\,ms frame, a stall that a mean frame rate conceals
 entirely.
 
-\begin{figure}[t]
+\begin{figure}[tb]
 \centering
 \begin{tikzpicture}
 \begin{axis}[compact,
@@ -335,56 +378,14 @@ stalls for a quarter of a second.}
 \end{figure}
 
 \subsection{Ingest across runtimes and wire formats}
-The aggregation hot path---one tick folded into seven timeframes, with
-late-correction semantics---was implemented four times from one
+The aggregation hot path (one tick folded into seven timeframes, with
+late-correction semantics) was implemented four times from one
 specification and driven by an identical seeded stream. All four
 implementations report the same $13{,}636$ late corrections and $6$
 unplaceable ticks out of two million, which is the evidence that they
 perform the same work. Fig.~\ref{fig:stack} gives per-tick cost on a
 logarithmic scale.
 
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[compact, width=0.47\textwidth, height=4.0cm,
-  ybar, ymode=log, ymin=5, ymax=40000,
-  bar width=7pt, enlarge x limits=0.16,
-  ylabel={ns per operation (log)},
-  symbolic x coords={Rust,Go,Node,CPython},
-  xtick=data, ymajorgrids,
-  legend columns=4, legend style={at={(0.5,1.22)}, anchor=north},
-  nodes near coords, nodes near coords style={font=\tiny, rotate=90, anchor=west},
-]
-\addplot[fill=ours,   draw=rule] coordinates {(Rust,96.5) (Go,123.6) (Node,975.8) (CPython,9524.6)};
-\addplot[fill=rivalB, draw=rule] coordinates {(Rust,11.7) (Go,14.7) (Node,171.7) (CPython,1024.7)};
-\addplot[fill=rivalC, draw=rule] coordinates {(Rust,25.0) (Go,36.9) (Node,718.9) (CPython,4825.0)};
-\addplot[fill=rivalD, draw=rule] coordinates {(Rust,1467.3) (Go,675.4) (Node,893.8) (CPython,15059.7)};
-\legend{aggregate, binary encode, protobuf encode, JSON encode}
-\end{axis}
-\end{tikzpicture}
-\hfill
-\begin{tikzpicture}
-\begin{axis}[compact, width=0.45\textwidth, height=4.0cm,
-  xbar, xmin=0, xmax=150, bar width=9pt,
-  enlarge y limits=0.38,
-  xlabel={bytes on the wire, one bar},
-  symbolic y coords={JSON,Binary,Protobuf},
-  ytick=data, xmajorgrids,
-  nodes near coords, nodes near coords style={font=\scriptsize},
-]
-\addplot[fill=rivalD, draw=rule, bar shift=0pt] coordinates {(132,JSON)};
-\addplot[fill=ours,   draw=rule, bar shift=0pt] coordinates {(56,Binary)};
-\addplot[fill=accent, draw=rule, bar shift=0pt] coordinates {(52,Protobuf)};
-\end{axis}
-\end{tikzpicture}
-\caption{Left: the ingest hot path in four runtimes, three encodings.
-Rust and Go differ by 28\%---a gap on which no architectural decision
-should turn---while the interpreted runtimes differ by two orders of
-magnitude. Right: Protocol Buffers are \emph{smaller} than the fixed
-record, at $2.1\times$ the encode cost in Rust and $4.2\times$ in Node.
-The fixed layout is chosen for its decode path, not its size.}
-\label{fig:stack}
-\end{figure*}
 
 \subsection{Legibility to an automated reader}\label{sec:agent}
 We next ask what the same chart costs a reader that is not a person. For
@@ -392,8 +393,8 @@ each engine the chart is rendered into an identical box and the question
 posed is fixed: recover the last sixty candles.
 
 A screenshot of that box is approximately $504$ image tokens regardless of
-which engine drew it. The structured answer---the same sixty bars as
-JSON---is $1{,}086$ text tokens. Access to the data is therefore
+which engine drew it. The structured answer, the same sixty bars as
+JSON, is $1{,}086$ text tokens. Access to the data is therefore
 \emph{more} expensive in tokens, by roughly two to one, and the case for
 it is not economy.
 
@@ -412,10 +413,10 @@ quantity was discarded at render time. This reframes part of the
 difficulty reported by ChartQA~\cite{chartqa} and PlotQA~\cite{plotqa}
 as an encoding limit rather than a perception limit.
 
-\begin{figure}[t]
+\begin{figure}[tb]
 \centering
 \begin{tikzpicture}
-\begin{axis}[compact, height=3.5cm,
+\begin{axis}[compact, height=2.9cm,
   xbar, xmin=0, xmax=3.2, bar width=6.5pt,
   enlarge y limits=0.22,
   xlabel={smallest resolvable price difference, \$ \quad (lower is better)},
@@ -435,7 +436,7 @@ as an encoding limit rather than a perception limit.
 \caption{The rasterisation floor of (\ref{eq:floor}). Engines drawing
 into the same box share the same bound; Chart.js is worse only because it
 never resizes off its $300\times150$ default. Horizon's bound is
-identical---and bypassed, because the values remain available.}
+identical, and bypassed, because the values remain available.}
 \label{fig:floor}
 \end{figure}
 
@@ -457,7 +458,7 @@ Sustained pan (fps)                  & \textbf{60}   & 59 \\
 Worst frame, candles (ms)            & \textbf{39}   & 41 \\
 Browser dependencies                 & \textbf{3}    & 4\,+ \\
 Ingest, 7 timeframes (ns/tick)       & \textbf{96.5} & 123.6 \\
-Tick to wire, live median ($\mu$s)   & \textbf{2.5}  & --- \\
+Tick to wire, live median ($\mu$s)   & \textbf{2.5}  & n/a \\
 Exact values to an external reader   & \textbf{yes}  & no \\
 \bottomrule
 \end{tabular}
@@ -471,7 +472,7 @@ Three results are worth separating from the headline numbers.
 \emph{Language choice decided less than expected.} Rust exceeds Go by
 28\% on the ingest path, a difference on which no architecture should
 turn. The defensible argument for Rust here is the absence of a
-collector on a path executed millions of times per hour---a tail-latency
+collector on a path executed millions of times per hour, a tail-latency
 property that a mean-based microbenchmark does not measure and that we
 therefore do not claim to have shown.
 

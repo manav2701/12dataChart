@@ -55,7 +55,12 @@ export default function Landing() {
       {/* ---------------- hero ---------------- */}
       <section className="hero">
         <div className="hero-glow" aria-hidden="true" />
-        <p className="kicker">Look Beyond the Line &middot; a new age of exploring financial charts</p>
+        <div className="hero-brand">
+          <img src="/brand/mark.svg" alt="" width={72} height={72} />
+          <span className="hero-wordmark">Horizon</span>
+        </div>
+        <p className="hero-tagline">Look Beyond the Line</p>
+        <p className="kicker">A new age of exploring financial charts</p>
         <h1>
           A chart a trader can read<br />
           <span className="h1-rose">and an agent can query.</span>
@@ -66,6 +71,7 @@ export default function Landing() {
           JSON, over MCP, with the forecast and its score attached &mdash; not a screenshot
           to squint at.
         </p>
+        <p className="hero-by">Manav Mehta</p>
         <div className="hero-cta">
           <a className="btn btn-solid btn-lg" href="/terminal/">Open the terminal</a>
           <a className="btn btn-ghost btn-lg" href="/bench/">Run the benchmarks yourself</a>
