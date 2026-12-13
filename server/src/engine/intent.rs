@@ -203,6 +203,18 @@ const SYMBOLS: [(&str, &str); 12] = [
     ("doge", "DOGE/USD"), ("dogecoin", "DOGE/USD"),
 ];
 
+/// `fibRetracement` -> "fib retracement", for reading back out loud.
+fn spoken(tool: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in tool.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push(' ');
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
 /// Parse a line. `spot` is the current price of the symbol on screen, used
 /// only to tell a price apart from a period length.
 pub fn parse(line: &str, spot: f64) -> Option<Intent> {
@@ -297,6 +309,22 @@ pub fn parse(line: &str, spot: f64) -> Option<Intent> {
         cmd.last_ms = Some(6 * 3_600_000);
         said.push("zoomed out".into());
         hits += 1;
+    }
+
+    // --- drawings -------------------------------------------------------
+    // Ahead of the horizon block because "draw a projection from X to Y" is
+    // a drawing, not a forecast, and both would otherwise claim the line.
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    if let Some(d) = super::draw::parse(&t, spot, now_ms) {
+        said.push(format!("drew a {}", spoken(&d.tool)));
+        // Worth three: a tool name plus a verb is an unambiguous request,
+        // and without this the confidence floor sends it to the model --
+        // which is exactly the trip to a rate limit this avoids.
+        hits += 3;
+        cmd.draw = Some(vec![d]);
     }
 
     // --- horizon --------------------------------------------------------
@@ -417,7 +445,28 @@ fn is_vocabulary(w: &str) -> bool {
             // removal and scoping
             | "remove" | "hide" | "drop" | "off" | "clear" | "delete" | "without" | "no"
             | "only" | "nothing" | "but" | "else"
+            // drawing tools. Without these a perfectly clear "draw a
+            // trendline from yesterday to today" scored 0.43 and was sent
+            // to the model, which then rate-limited and answered nothing.
+            | "fib" | "fibonacci" | "retracement" | "retracemnt" | "extension"
+            | "trendline" | "trend" | "line" | "ray" | "rectangle" | "box"
+            | "channel" | "parallel" | "regression" | "ellipse" | "circle"
+            | "triangle" | "arrow" | "callout" | "measure" | "pitchfork"
+            | "gann" | "fan" | "horizontal" | "vertical" | "position"
+            | "long" | "short" | "risk" | "reward" | "head" | "shoulders"
+            | "range" | "mark" | "place" | "plot" | "draw" | "drawing"
+            // dates, for the window a drawing spans
+            | "from" | "between" | "until" | "till" | "through" | "since"
+            | "today" | "yesterday" | "th" | "st" | "nd" | "rd"
+            | "january" | "jan" | "february" | "feb" | "march" | "mar"
+            | "april" | "apr" | "may" | "june" | "jun" | "july" | "jul"
+            | "august" | "aug" | "september" | "sep" | "october" | "oct"
+            | "november" | "nov" | "december" | "dec"
     ) || word_number(w).is_some()
+        // "13th", "14th": an ordinal is a number wearing a suffix.
+        || (w.len() > 2
+            && matches!(&w[w.len() - 2..], "th" | "st" | "nd" | "rd")
+            && w[..w.len() - 2].parse::<u32>().is_ok())
 }
 
 /// "rsi14" → ("rsi", Some("14")).
@@ -453,6 +502,29 @@ fn capitalise(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sentence a user actually typed at the deployed terminal, typo and
+    /// all. It used to score 0.43, fall through to the model, and come back
+    /// as a rate-limit error. Drawing is the most mechanical request there
+    /// is; it must never need a model.
+    #[test]
+    fn a_drawing_request_does_not_need_the_model() {
+        for line in [
+            "can you draw me fib retracemtn from 13th dec to14th dec",
+            "draw a trendline from yesterday to today",
+            "draw a horizontal line at 101500",
+            "mark a rectangle from 12 dec to 13 dec",
+            "draw fib",
+        ] {
+            let i = parse(line, 101_000.0).unwrap_or_else(|| panic!("no parse: {line}"));
+            assert!(i.cmd.draw.is_some(), "no drawing: {line}");
+            assert!(
+                i.confidence >= 0.55,
+                "{line} scored {:.2}, which sends it to the model",
+                i.confidence,
+            );
+        }
+    }
 
     const SPOT: f64 = 101_000.0;
 

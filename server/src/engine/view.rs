@@ -68,6 +68,12 @@ pub struct ViewCmd {
     pub last_ms: Option<i64>,
     #[serde(default)]
     pub horizon: Option<HorizonView>,
+    /// Things to draw on the chart. The server says what and when; the
+    /// browser resolves the prices, because it is the only side holding
+    /// the bars that decide where a swing high actually is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw: Option<Vec<super::draw::Draw>>,
+
     /// Snap back to the live edge at the default zoom.
     #[serde(default)]
     pub reset: Option<bool>,
@@ -95,6 +101,7 @@ impl ViewCmd {
             && self.last_ms.is_none()
             && self.reset.is_none()
             && self.horizon.as_ref().is_none_or(|h| h.is_empty())
+            && self.draw.as_ref().is_none_or(|d| d.is_empty())
     }
 
     /// Clamp anything a model could get wrong into a range the chart can
@@ -161,6 +168,11 @@ impl ViewCmd {
         }
         if self.horizon.is_some() {
             p.push("horizon".into());
+        }
+        if let Some(v) = &self.draw {
+            for d in v {
+                p.push(format!("draw {}", d.tool));
+            }
         }
         if self.reset == Some(true) {
             p.push("reset".into());

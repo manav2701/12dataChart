@@ -48,6 +48,15 @@ export function toIndicator(id: string): { id: string; params: Record<string, nu
   }
 }
 
+export interface DrawLike {
+  tool: string;
+  from_t?: number | null;
+  to_t?: number | null;
+  from_price?: number | null;
+  to_price?: number | null;
+  text?: string | null;
+}
+
 export interface ViewCmdLike {
   symbol?: string | null;
   interval?: string | null;
@@ -56,7 +65,17 @@ export interface ViewCmdLike {
   remove?: string[] | null;
   last_ms?: number | null;
   reset?: boolean | null;
+  draw?: DrawLike[] | null;
 }
+
+/** How many anchors each tool needs. Anything unlisted takes two. */
+const ANCHORS: Record<string, number> = {
+  horizontalLine: 1, horizontalRay: 1, verticalLine: 1, crossLine: 1,
+  priceLabel: 1, text: 1, note: 1, arrowMark: 1, flag: 1, icon: 1,
+  parallelChannel: 3, disjointChannel: 3, pitchfork: 3, schiffPitchfork: 3,
+  modifiedSchiffPitchfork: 3, gannFan: 2, triangle: 3, headAndShoulders: 3,
+  longPosition: 3, shortPosition: 3, riskReward: 3,
+};
 
 type Chart = Record<string, (...a: unknown[]) => unknown>;
 
@@ -117,6 +136,11 @@ export function applyToTerminal(cmd: ViewCmdLike): string | null {
   if (cmd.remove) { for (const id of cmd.remove) drop(c, id); said.push(`dropped ${cmd.remove.join(', ')}`); }
   if (cmd.add) { for (const id of cmd.add) add(c, id); said.push(cmd.add.join(', ')); }
 
+  if (cmd.draw) {
+    const done = cmd.draw.map((d) => drawOne(c, d)).filter(Boolean);
+    if (done.length) said.push(`drew ${done.length} ${done.length === 1 ? 'object' : 'objects'}`);
+  }
+
   if (cmd.reset) {
     try { c.scrollToEnd?.(); said.push('back to the live edge'); } catch { /* fine */ }
   }
@@ -129,6 +153,80 @@ export function applyToTerminal(cmd: ViewCmdLike): string | null {
   }
 
   return said.length ? said.join(' \u00b7 ') : null;
+}
+
+interface Bar { time: number; open: number; high: number; low: number; close: number }
+
+/**
+ * Turn one drawing request into anchors.
+ *
+ * The server deliberately sent no prices unless the person named them, so
+ * this is where "from the 13th to the 14th" becomes two points. The window's
+ * swing high and low are the anchors, and the ORDER matters: a Fibonacci
+ * retracement drawn high-to-low reads its levels upside down against one
+ * drawn low-to-high, so the direction follows the window's own trend.
+ */
+function anchorsFor(c: Chart, d: DrawLike): { time: number; price: number }[] | null {
+  const bars = (c.getData?.() ?? []) as unknown as Bar[];
+  if (!bars.length) return null;
+
+  const first = bars[0].time;
+  const last = bars[bars.length - 1].time;
+  // An unnamed window means "what I am looking at".
+  const t0 = Math.max(first, d.from_t ?? first);
+  const t1 = Math.min(last, d.to_t ?? last);
+  const win = bars.filter((b) => b.time >= t0 && b.time <= t1);
+  // A window outside the loaded range would otherwise anchor at Infinity.
+  if (!win.length) return null;
+
+  let hi = -Infinity, lo = Infinity, hiT = win[0].time, loT = win[0].time;
+  for (const b of win) {
+    if (b.high > hi) { hi = b.high; hiT = b.time; }
+    if (b.low < lo) { lo = b.low; loT = b.time; }
+  }
+
+  const need = ANCHORS[d.tool] ?? 2;
+  const pA = d.from_price ?? undefined;
+  const pB = d.to_price ?? undefined;
+
+  if (need === 1) {
+    return [{ time: win[win.length - 1].time, price: pA ?? win[win.length - 1].close }];
+  }
+
+  // Named prices win outright; otherwise follow the swing, earliest first.
+  let a: { time: number; price: number };
+  let b: { time: number; price: number };
+  if (pA !== undefined && pB !== undefined) {
+    a = { time: win[0].time, price: pA };
+    b = { time: win[win.length - 1].time, price: pB };
+  } else if (hiT <= loT) {
+    a = { time: hiT, price: hi };
+    b = { time: loT, price: lo };
+  } else {
+    a = { time: loT, price: lo };
+    b = { time: hiT, price: hi };
+  }
+
+  if (need === 2) return [a, b];
+  // A third anchor parallels the move, half its height away, which is a
+  // sane opening channel the user can then drag.
+  return [a, b, { time: b.time, price: b.price + (a.price - b.price) * 0.5 }];
+}
+
+/** Put one drawing on the chart. Returns its spoken name, or null. */
+function drawOne(c: Chart, d: DrawLike): string | null {
+  const anchors = anchorsFor(c, d);
+  if (!anchors) return null;
+  try {
+    const id = c.addDrawing?.({
+      type: d.tool,
+      anchors,
+      ...(d.text ? { style: { text: d.text } } : {}),
+    } as unknown as never);
+    return typeof id === 'string' ? d.tool : null;
+  } catch {
+    return null;
+  }
 }
 
 /** True once the terminal has published itself. */
