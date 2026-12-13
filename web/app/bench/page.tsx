@@ -1,5 +1,6 @@
 import Bench from '../../components/Bench';
 import Rivals from '../../components/Rivals';
+import AgentBench from '../../components/AgentBench';
 
 export const metadata = {
   title: 'Chart engine bench — Horizon',
@@ -11,6 +12,7 @@ export default function Page() {
     <>
       <Bench />
       <Rivals />
+      <AgentBench />
     </>
   );
 }

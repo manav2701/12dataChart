@@ -1739,3 +1739,8 @@ body:has(.bn), body:has(.rv) { height: auto; min-height: 100%; }
    no animation frames at all, and the frame numbers would never arrive. */
 .rv-stage { position: fixed; left: -10000px; top: 0; width: 900px; height: 420px; }
 .rv-na { color: var(--faint); }
+
+/* The agent-cost table: same shell as the rivals table, two extra states. */
+.ag-tbl .ag-win { color: var(--accent-soft); }
+.ag-tbl .ag-no { color: var(--faint); font-size: 12px; }
+.ag { border-top: 1px solid var(--line); margin-top: 8px; }

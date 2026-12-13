@@ -264,3 +264,34 @@ export const RIVALS: Rival[] = [
     },
   },
 ];
+
+/**
+ * The series every engine is given, from one seed, so a run is
+ * reproducible and no engine ever sees different data from another.
+ */
+export function makeBars(n: number): Bars {
+  const t = new Float64Array(n);
+  const o = new Float64Array(n);
+  const h = new Float64Array(n);
+  const l = new Float64Array(n);
+  const c = new Float64Array(n);
+  let seed = 0x2545f491;
+  const rnd = () => {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    return ((seed >>> 0) / 4294967296);
+  };
+  const start = Date.UTC(2024, 0, 1);
+  let price = 45_000;
+  for (let i = 0; i < n; i++) {
+    const open = price;
+    const drift = (rnd() - 0.5) * 60;
+    const close = Math.max(1, open + drift);
+    t[i] = start + i * 60_000;
+    o[i] = open;
+    c[i] = close;
+    h[i] = Math.max(open, close) + rnd() * 20;
+    l[i] = Math.min(open, close) - rnd() * 20;
+    price = close;
+  }
+  return { t, o, h, l, c, len: n };
+}
