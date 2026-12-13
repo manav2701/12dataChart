@@ -302,7 +302,15 @@ export default function Rivals() {
                         <td>{num(r.buildMs, 0)}</td>
                         <td>{num(r.panFps, 0)}</td>
                         <td>{num(r.worstMs, 1)}</td>
-                        <td>{num(r.heapMb, 1)}</td>
+                        {/* A negative delta means the collector ran during
+                            the build and freed more than this engine
+                            allocated. It is not a measurement of anything,
+                            so it is not shown as one. */}
+                        <td>
+                          {r.heapMb !== null && r.heapMb < 0
+                            ? <span className="rv-na" title="the collector ran mid-measurement">&mdash;</span>
+                            : num(r.heapMb, 1)}
+                        </td>
                       </>
                     )}
                   </tr>

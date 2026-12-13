@@ -1739,3 +1739,4 @@ body:has(.bn), body:has(.rv) { height: auto; min-height: 100%; }
 /* Off-screen but genuinely painted: a covered or display:none element gets
    no animation frames at all, and the frame numbers would never arrive. */
 .rv-stage { position: fixed; left: -10000px; top: 0; width: 900px; height: 420px; }
+.rv-na { color: var(--faint); }
