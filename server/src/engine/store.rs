@@ -134,6 +134,20 @@ impl Hub {
         self.seqs.bars[sym as usize][tf.idx()].load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Late prints corrected, and prints too old to correct, summed
+    /// across every symbol. Integrity numbers belong on the page, not
+    /// only in a log nobody reads during a demo.
+    pub fn correction_counts(&self) -> (u64, u64) {
+        let mut late = 0;
+        let mut dropped = 0;
+        for st in &self.stores {
+            let g = st.read();
+            late += g.agg.late;
+            dropped += g.agg.dropped;
+        }
+        (late, dropped)
+    }
+
     /// Bulk-load history for one symbol/timeframe at boot.
     pub fn load_history(&self, sym: u16, tf: Tf, bars: &[Bar]) {
         let mut s = self.stores[sym as usize].write();

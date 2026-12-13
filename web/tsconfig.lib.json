@@ -1,0 +1,17 @@
+{
+  "//": "Emits the chart core as plain ES modules, for pages that have no build step at all. Nothing React, nothing Next: the output of this is what a Vue app, a Rails view or a bare HTML file would import.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "node",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "declaration": true,
+    "removeComments": false,
+    "outDir": "public/aether",
+    "rootDir": "lib",
+    "skipLibCheck": true
+  },
+  "include": ["lib/**/*.ts"],
+  "exclude": ["lib/voice/**", "lib/speak.ts"]
+}

@@ -41,7 +41,13 @@ pub struct StateQuery {
 /// this project makes is about speed, and a claim about speed should be
 /// checkable by whoever is reading it, including an agent.
 pub async fn metrics(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
-    Json(hub.metrics.snapshot())
+    let mut m = hub.metrics.snapshot();
+    let (late, dropped) = hub.correction_counts();
+    if let Some(c) = m.get_mut("counters").and_then(|v| v.as_object_mut()) {
+        c.insert("late_ticks_corrected".into(), json!(late));
+        c.insert("ticks_too_old_to_place".into(), json!(dropped));
+    }
+    Json(m)
 }
 
 /// Zero the counters and start measuring from now.

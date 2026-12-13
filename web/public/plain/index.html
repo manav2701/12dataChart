@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aether — the chart, with no framework at all</title>
+<!--
+  This page is the claim, not a description of it.
+
+  There is no React here, no Next, no bundler and no build step. It is
+  one HTML file and one <script type="module"> importing the same engine
+  the main terminal runs. If the core were quietly entangled with a
+  framework, this page could not exist -- which is why it is worth
+  having rather than a paragraph in a README saying the core is portable.
+
+  The modules under /aether/ are tsc output with file extensions added.
+  That is the whole toolchain.
+-->
+<style>
+  :root {
+    --bg:#0a0c12; --panel:#10141d; --elev:#161b27; --line:#232a39; --grid:#19202c;
+    --text:#e6e9f0; --dim:#9aa3b5; --faint:#5d6679;
+    --up:#26a96c; --down:#e5484d;
+    --accent:#c084a8; --accent-dim:#8e5f7b; --accent-soft:#2a1d26;
+    --cone:#6f7fd6; --cone-med:#5566c2; --cone-fill:111,127,214;
+    --tag-ink:#0a0c12; --cross:#6b7488; --future:#141926;
+    --ind-1:#5b9dd9; --ind-2:#d9a05b; --ind-3:#8fd95b; --ind-4:#d95b9d;
+    --ind-5:#5bd9c8; --ind-6:#b45bd9;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.5 ui-sans-serif, -apple-system, "Segoe UI", Inter, system-ui, sans-serif;
+    display: grid; grid-template-rows: auto auto 1fr auto;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 12px;
+    padding: 10px 14px; border-bottom: 1px solid var(--line);
+  }
+  header b { font-size: 15px; letter-spacing: -.01em; }
+  header span { color: var(--dim); font-size: 12px; }
+  .bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 14px; border-bottom: 1px solid var(--line);
+  }
+  select, button {
+    background: var(--elev); color: var(--text); font: inherit; font-size: 12px;
+    border: 1px solid var(--line); border-radius: 7px; padding: 4px 9px; cursor: pointer;
+  }
+  button.on { background: #1e2537; color: #fff; border-color: var(--accent-dim); }
+  #host { position: relative; min-height: 0; }
+  footer {
+    display: flex; gap: 16px; flex-wrap: wrap;
+    padding: 8px 14px; border-top: 1px solid var(--line);
+    color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums;
+  }
+  footer b { color: var(--dim); font-weight: 500; }
+  .price { margin-left: auto; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .dot.live { background: var(--up); }
+</style>
+</head>
+<body>
+
+<header>
+  <b>Aether</b>
+  <span>one HTML file, no framework, no bundler &mdash; the same engine the terminal runs</span>
+</header>
+
+<div class="bar">
+  <select id="symbol"></select>
+  <span id="tfs"></span>
+  <select id="type"></select>
+  <span id="inds"></span>
+  <span class="dot" id="dot"></span>
+  <span class="price" id="price">&mdash;</span>
+</div>
+
+<div id="host"></div>
+
+<footer>
+  <span><b id="fps">0</b> fps</span>
+  <span><b id="bars">0</b> bars held</span>
+  <span><b id="vis">0</b> drawn</span>
+  <span><b id="draw">0</b> ms/frame</span>
+  <span><b id="gaps">0</b> gaps recovered</span>
+  <span><b id="fixes">0</b> late bars corrected</span>
+  <span>scroll to zoom &middot; drag to pan &middot; pinch on a touch screen &middot; double-click resets</span>
+</footer>
+
+<script type="module">
+import { Series }      from '/aether/series.js';
+import { ChartEngine } from '/aether/render/engine.js';
+import { Feed }        from '/aether/transport.js';
+import { TF_MS, MSG_SNAPSHOT, MSG_BAR_UPD, MSG_BAR_CLOSE } from '/aether/proto.js';
+import { parseSpec }   from '/aether/indicators.js';
+import { CHART_TYPES, CHART_TYPE_LABEL } from '/aether/render/styles.js';
+
+const SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD'];
+const TFS     = ['1s', '5s', '1min', '5min', '15min', '1h', '1day'];
+const INDS    = ['ema20', 'ema50', 'sma200', 'rsi14', 'bb20', 'atr14'];
+
+let symbol = 'BTC-USD';
+let tf = '1min';
+let active = new Set(['ema20', 'ema50']);
+
+const $ = (id) => document.getElementById(id);
+
+// ---- the entire integration: five calls -------------------------------
+const series = new Series(200_000);
+const chart  = new ChartEngine($('host'), series, TF_MS[tf]);
+const feed   = new Feed(series, {
+  onStatus: (s) => $('dot').classList.toggle('live', s === 'live'),
+  onHealth: (h) => { $('gaps').textContent = h.gaps + h.resyncs + h.reconnects; },
+  onFrame:  (d) => {
+    if (d.kind === MSG_SNAPSHOT) chart.resetView();
+    else if (d.kind === MSG_BAR_UPD || d.kind === MSG_BAR_CLOSE) chart.onData(!!d.appended);
+  },
+});
+feed.subscribe(symbol, tf);
+chart.onStats = (s) => {
+  $('fps').textContent  = s.fps;
+  $('bars').textContent = s.bars.toLocaleString();
+  $('vis').textContent  = s.visible;
+  $('draw').textContent = s.drawMs;
+};
+applyIndicators();
+// -----------------------------------------------------------------------
+
+function applyIndicators() {
+  chart.setIndicators([...active].map(parseSpec).filter(Boolean));
+}
+
+// Controls, written out by hand because there is no framework to do it.
+const symSel = $('symbol');
+for (const s of SYMBOLS) {
+  symSel.add(new Option(s.replace('-', '/'), s));
+}
+symSel.value = symbol;
+symSel.onchange = () => { symbol = symSel.value; feed.subscribe(symbol, tf); };
+
+const tfBox = $('tfs');
+for (const t of TFS) {
+  const b = document.createElement('button');
+  b.textContent = t;
+  b.className = t === tf ? 'on' : '';
+  b.onclick = () => {
+    tf = t;
+    [...tfBox.children].forEach((c) => c.classList.toggle('on', c.textContent === t));
+    chart.setTimeframe(TF_MS[t]);
+    feed.subscribe(symbol, t);
+  };
+  tfBox.append(b);
+}
+
+const typeSel = $('type');
+for (const t of CHART_TYPES) typeSel.add(new Option(CHART_TYPE_LABEL[t], t));
+typeSel.onchange = () => chart.setChartType(typeSel.value);
+
+const indBox = $('inds');
+for (const id of INDS) {
+  const b = document.createElement('button');
+  b.textContent = id;
+  b.className = active.has(id) ? 'on' : '';
+  b.onclick = () => {
+    active.has(id) ? active.delete(id) : active.add(id);
+    b.classList.toggle('on', active.has(id));
+    applyIndicators();
+  };
+  indBox.append(b);
+}
+
+setInterval(() => {
+  $('price').textContent = series.lastClose()
+    ? series.lastClose().toLocaleString(undefined, { maximumFractionDigits: 4 })
+    : '—';
+  // Late bars applied in place, counted by the series itself.
+  $('fixes').textContent = series.corrections;
+}, 250);
+
+// Leaving the page is a teardown like any other, and it is the same two
+// calls any host would make.
+addEventListener('pagehide', () => { feed.close(); chart.destroy(); }, { once: true });
+</script>
+</body>
+</html>

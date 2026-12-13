@@ -24,9 +24,29 @@ export interface FeedHandlers {
   onHealth?: (h: Health) => void;
 }
 
+let override: string | null = null;
+
+/**
+ * Point the library at a server other than the one serving the page.
+ *
+ * Part of the public API: a host embedding this chart will usually be
+ * served from somewhere other than the data server, and should not have
+ * to set a build-time variable to say so.
+ */
+export function setApiBase(url: string) {
+  override = url.replace(/\/$/, '');
+}
+
 export function apiBase() {
-  const env = process.env.NEXT_PUBLIC_API_BASE;
-  if (env) return env.replace(/\/$/, '');
+  if (override !== null) return override;
+  // Next replaces this expression at build time, so it must be written
+  // out in full. The typeof guard is what keeps it safe everywhere else:
+  // in a plain browser module there is no `process`, and a bare
+  // reference threw -- which is precisely the kind of framework leak the
+  // no-build page exists to catch.
+  if (typeof process !== 'undefined' && process.env && process.env.NEXT_PUBLIC_API_BASE) {
+    return process.env.NEXT_PUBLIC_API_BASE.replace(/\/$/, '');
+  }
   if (typeof window === 'undefined') return '';
   return window.location.origin;
 }

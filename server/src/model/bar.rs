@@ -33,6 +33,24 @@ impl Bar {
         self.c = price;
         self.v += vol;
     }
+
+    /// A tick that arrived after its bar had moved on.
+    ///
+    /// It extends the range and adds its volume, but it does NOT touch
+    /// the close. The close is the last trade in the slot *by time*, and
+    /// a tick that reaches us late is by definition not that trade --
+    /// letting it set the close would rewrite a settled bar to whichever
+    /// straggler happened to arrive last, which is worse than the small
+    /// error of leaving it.
+    ///
+    /// The open is likewise left alone: we cannot know whether this tick
+    /// preceded the one that opened the bar, and guessing would make the
+    /// correction non-deterministic on replay.
+    pub fn apply_late(&mut self, price: f64, vol: f64) {
+        if price > self.h { self.h = price; }
+        if price < self.l { self.l = price; }
+        self.v += vol;
+    }
 }
 
 #[cfg(test)]

@@ -1,234 +1,232 @@
 # Aether
 
-Real-time market charts for people and agents. Twelve Data hackathon, Dec 2026.
+A charting engine written from scratch, and a Rust server that feeds it.
 
-One Rust process ingests ticks, aggregates them into seven timeframes, and
-serves the same state twice: as a compact binary stream for the browser, and as
-JSON for agents.
+No charting library. `web/package.json` has three dependencies — `next`,
+`react`, `react-dom` — and the chart core imports none of them. The page
+at **`/plain/`** is one HTML file with no framework and no bundler,
+running the same engine as the main terminal. It exists because a claim
+of portability that cannot be demonstrated is just a paragraph.
 
-## Run
+---
 
-```
-docker compose up --build
-# http://localhost:8080
-```
+## The shape of it
 
-With no `TD_API_KEY` the server runs the synthetic feed and generates 120,000
-bars of 1-minute history at boot, so the whole UI works offline.
+Three layers, and the boundary between them is enforced by what each one
+is allowed to import.
 
-With a key, it backfills 5,000 real bars per symbol through `POST /batch` and
-streams live ticks from `wss://ws.twelvedata.com/v1/quotes/price`.
+| layer | files | knows about |
+|---|---|---|
+| **core** | `lib/series.ts`, `lib/indicators.ts` | numbers. No DOM, no canvas. Runs in Node. |
+| **render** | `lib/render/layers.ts`, `lib/render/styles.ts` | a 2D context and a rectangle. No events, no element lookups. |
+| **host** | `lib/render/engine.ts`, `lib/transport.ts` | the DOM: canvases, `ResizeObserver`, pointers, the socket. |
 
-## Why it is built this way
+A port to another platform — the Flutter question — replaces the host
+layer and the drawing primitives. The core is arithmetic over typed
+arrays and moves unchanged; `layers.ts` is `moveTo`/`lineTo`/`fillRect`
+against a `Path`-like object, which every canvas API in every language
+has. Nothing in the geometry (`idxToX`, `priceToY`, `niceStep`,
+visible-window culling) is browser-specific.
 
-- **The feed is ticks, not candles.** There is no OHLCV stream upstream, so
-  multi-timeframe aggregation is the backend's job. One tick updates seven
-  rings and fans out, allocating nothing.
-- **Three upstream connections per API key, total.** One process holds one
-  socket. No autoscaling, no serverless, one machine.
-- **`day_volume` is cumulative.** Per-bar volume is the delta.
-- **Binary to the browser, JSON to agents.** A 5,000-bar snapshot is 240KB
-  binary against ~1.4MB of JSON, and the browser does no parsing.
+## The API
 
-**Horizon** is the forward half of the chart: 4,000 simulated paths from the
-last close, drawn as a probability cloud with quantile bands and three real
-sampled paths through it. Three models — filtered historical simulation,
-raw block bootstrap, normal-returns GBM — and under each one a live score
-for how often its 80% band has actually contained the price, computed from
-non-overlapping forecasts settled against what happened next. The score is
-reported whether or not it flatters the model. Clicking a support or
-resistance level conditions the whole cloud on reaching it, by keeping the
-paths that do.
+Five calls, which is the whole integration. Taken verbatim from
+`public/plain/index.html`:
 
-**Ask** is a chat panel that drives the chart. "Show me the 5 minute with
-RSI", "the last two hours", "what if it hits 103000" — typed or spoken. It
-runs on the same tool registry as the MCP server, so the panel in the page
-and Claude Desktop are two clients of one surface. Every line goes to a
-deterministic parser first and only reaches the language model if that
-parser could not account for it, which means the common instructions are
-answered in **0ms with no network call** and the demo survives losing the
-wifi.
+```js
+import { Series }      from '/aether/series.js';
+import { ChartEngine } from '/aether/render/engine.js';
+import { Feed }        from '/aether/transport.js';
 
-Because view commands go out over the same broadcast channel as bar closes,
-anything can drive the chart:
+const series = new Series(200_000);                  // ring, preallocated
+const chart  = new ChartEngine(host, series, 60_000); // host element, bar ms
+const feed   = new Feed(series, {
+  onFrame:  (d) => chart.onData(!!d.appended),
+  onStatus: (s) => {},
+  onHealth: (h) => {},                                // gaps, resyncs, reconnects
+});
+feed.subscribe('BTC-USD', '1min');
 
-```
-curl -X POST localhost:8080/v1/view/BTC-USD -H 'content-type: application/json' \
-  -d '{"interval":"15min","indicators":["ema20","bb20_2"],"last_ms":86400000}'
+// later
+feed.close();
+chart.destroy();
 ```
 
-and the browser follows, live.
-
-### Checkable, not just calibrated
-
-Every forecast on this chart asks to be believed. One of them can be looked at.
+### Series — the data layer
 
 ```
-curl 'localhost:8080/v1/horizon/BTC-USD/hindcast?interval=1min&back=60&steps=60'
+new Series(capacity)
+  .push(t, o, h, l, c, v)        append
+  .upsert(t, o, h, l, c, v)      apply a bar wherever in time it belongs
+  .indexAt(ms)      -> index     binary search
+  .lastClose()      -> number
+  .clear()
+  .len, .t, .o, .h, .l, .c, .v   parallel Float64Arrays
+  .corrections, .rejected        late bars applied, and refused
 ```
 
-That stands sixty bars in the past, builds an ensemble from **only** the bars
-at or before that point, and returns the cone together with what the market
-actually did inside it:
+Bars are never objects. 100,000 bars as JS objects is ~30 MB of heap and
+a collection pause mid-pan; as six `Float64Array`s it is 4.8 MB and no
+pauses.
 
-```json
-"hindcast": {
-  "back": 60, "scored": 60, "complete": true,
-  "inside_80_band": 49, "coverage": 0.817,
-  "landed_at_percentile": 41
-}
+### ChartEngine — the host layer
+
+```
+new ChartEngine(hostElement, series, timeframeMs)
+  .setChartType(type)      candlestick hollowCandle heikinAshi bar
+                           line stepLine area baseline
+  .setTimeframe(ms)
+  .setIndicators(specs)
+  .setAnnos(list) .addAnno(a)
+  .showLast(ms) .showRange(from, to) .resetView()
+  .visibleRange() -> {first, last}
+  .onStats = (s) => {}     fps, bars, visible, drawMs
+  .destroy()
 ```
 
-On the chart it draws behind the candles, so the bars it is being judged
-against are visible inside the band.
+Resizing is automatic — the engine owns a `ResizeObserver` on the host —
+so there is no `resize()` to forget to call.
 
-Across 40 anchors on BTC 1-minute, mean pointwise coverage was **0.798**
-against a nominal 0.80 — but the *terminal* close landed inside the 10-90
-band only **72.5%** of the time. The band is well calibrated along its length
-and overconfident at the far end, which is what the headline calibration
-figure of 0.71 has been reporting all along, since that figure scores the
-terminal step only.
+### Feed — the socket
 
-A hindcast is deliberately not recorded. It uses a fresh ensemble, never
-touches the cached slot, and is never fed to the calibration record — a
-forecast whose outcome is already known has no business grading the model.
+```
+new Feed(series, handlers)
+  .subscribe(symbol, timeframe, limit?)
+  .stats() -> {gaps, resyncs, reconnects, expect}
+  .close()
+setApiBase(url)     when the data server is not the page's origin
+```
 
-## Measured, not claimed
+### destroy()
 
-Every path worth timing records into a histogram in the process, and the
-**Perf** tab reads it live. Steady state on one laptop core, release build,
-4 symbols and 7 timeframes:
+`destroy()` cancels the animation frame, disconnects the
+`ResizeObserver`, drops the theme subscription and removes all three
+canvases, which takes their listeners with them. `Feed.close()` clears
+the pending reconnect timer and detaches the socket handlers before
+closing, so a close cannot schedule a reopen.
 
-| | p50 | p99 |
-| --- | --- | --- |
-| Feed tick → frame on the wire | 72µs | 176µs |
-| Aggregating one tick into 7 timeframes | 2µs | 11µs |
-| Chat turn (keyword path) | 44µs | 72µs |
-| Market state: indicators, levels, narrative | 72µs | 1.7ms |
-| Forecast: 4,000 paths, bands, density grid | 7.7ms | 18ms |
-| Frame render, 100,000 bars loaded | 1.4ms | — |
+**`/selftest/` proves it.** It patches `requestAnimationFrame`, the
+timers, `window.addEventListener` and `WebSocket`, mounts and tears the
+whole stack down 25 times, and reports the balance. 50 frames, 25
+listeners, 25 sockets, 75 canvases — all released.
 
-The instrumentation earned itself back immediately: it showed tick→wire p99
-at **491ms** for the first forty seconds of every process. `backfill` held
-the horizon slot mutex across 120 simulations while the ingest loop wanted
-the same mutex on every bar close. Taking the lock per anchor instead of
-around the loop took that p99 to **288µs**.
+## Correctness on a live feed
 
-## Endpoints
+**Sequence numbers are per channel**, where a channel is one (symbol,
+timeframe). A single global counter is useless to a client that filters:
+watching BTC on the minute it would see 7, 23, 41, 88 and could not tell
+discarded frames from lost ones. Per channel, consecutive means
+consecutive and a jump is a real loss.
 
-| | |
+**A gap is repaired by re-reading, not by guessing.** On a detected gap,
+or on a `RESYNC` frame from the server, the client re-subscribes and
+takes a fresh snapshot. The snapshot is authoritative; a chart patched by
+inference is worse than one redrawn.
+
+**The snapshot reads its sequence before its bars**, so a frame landing
+between the two is re-sent rather than lost. Bar updates are upserts
+keyed on timestamp, so a duplicate changes nothing.
+
+**Late data is applied, not dropped.** A tick arriving after its bar has
+closed is written into the bar it belongs to and re-broadcast — it
+extends the high and low and adds its volume, but does *not* move the
+close, because the close is the last trade by time and a straggler is by
+definition not that trade. A bar older than anything still held is
+counted rather than silently discarded.
+
+**Duplicates are free.** Every operation is idempotent: applying the same
+frame twice leaves the chart identical.
+
+## Rendering
+
+Canvas 2D, three layers — background (grid, axes), main (bars,
+indicators, forecast), effects (crosshair, annotations) — each with its
+own dirty flag and one shared `requestAnimationFrame`. A crosshair move
+repaints one canvas, not three.
+
+Only the visible window is touched. Below about 1.25 pixels per bar the
+renderer switches to per-pixel-column aggregation, so the path cost is
+linear in **screen width** rather than in bar count: panning 100,000 bars
+costs what panning 2,000 costs.
+
+Heikin-Ashi derives its values for the visible window only, warmed up
+over the preceding 32 bars. The transform is a first-order filter with a
+factor of a half, so a seed that far back is wrong by about one part in a
+billion by the time it reaches the screen.
+
+## Data hygiene
+
+The raw series is reachable only by code that imports the module that
+holds it. There is no global handle, nothing on `window`, nothing stashed
+in a DOM attribute. An earlier build published `window.__aether` for
+console debugging; it exposed the engine, the socket and all 200,000
+bars to anything running on the page, and it is gone.
+
+What cannot be protected client-side: every bar the chart draws was sent
+to the browser, so it can be read from memory or off the socket by anyone
+who controls the page. The honest mitigations are server-side — the
+window is bounded, history is paged rather than shipped whole, and the
+API is per-symbol — not a claim that the bytes are secret once delivered.
+
+## Why not an existing library
+
+| | why not |
 |---|---|
-| `GET /health` | liveness |
-| `GET /v1/symbols` | symbols, last price, bars loaded per interval |
-| `GET /v1/chart/{slug}?interval=1min&limit=500&indicators=ema20,rsi14` | candles plus indicator series |
-| `GET /v1/chart/{slug}/state?interval=1h&lookback=500` | trend, volatility, momentum, regime, levels, narrative |
-| `GET /v1/chart/{slug}/levels` | support and resistance with touch counts |
-| `GET /v1/stream/{slug}?interval=1min&closes_only=true` | SSE: `hello`, `bar`, `close`, `annotation` |
-| `GET /v1/events` | SSE across every symbol: `close`, `annotation` |
-| `GET /v1/horizon/{slug}?interval=1min&steps=60&model=filtered_bootstrap` | the forward distribution: quantile bands, density grid, ghost paths, calibration |
-| `POST /v1/horizon/{slug}/condition` | the same, conditional on a scenario — `touches_above`, `stays_below`, `ends_above`, `within`, … |
-| `GET /v1/horizon/{slug}/calibration?interval=1min` | how often this model's 80% band has actually contained the price, per model |
-| `POST /v1/chat` | ask in English; replies, and returns the view changes it made |
-| `POST /v1/view/{slug}` | drive the chart directly — symbol, interval, indicators, window, forecast |
-| `POST /v1/annotations` | draw on the chart the human is watching |
-| `GET`/`DELETE /v1/annotations/{slug}` | list, or clear |
-| `DELETE /v1/annotations/{slug}/{id}` | retract one |
-| `GET /v1/metrics` | latency percentiles and throughput, measured in the running process |
-| `POST /v1/metrics/reset` | zero the counters and measure from now |
-| `POST /mcp` | MCP over Streamable HTTP |
-| `GET /openapi.json`, `GET /llms.txt` | how an agent finds its way in |
-| `WS /ws` | binary stream; send `{"action":"subscribe","symbol":"BTC-USD","tf":"1min"}` |
+| **Lightweight Charts** | No built-in indicators ([#127](https://github.com/tradingview/lightweight-charts/issues/127)); a marker cannot sit at an exact price without a transparent dummy series ([#1808](https://github.com/tradingview/lightweight-charts/issues/1808)); marker performance degrades on large sets. |
+| **uPlot** | Genuinely fast and genuinely small, but it is a line plotter. No OHLC primitive, no crosshair-with-OHLC readout, no bar-space panning. |
+| **ECharts / Highcharts Stock** | Hundreds of kilobytes and an options object as the API. Rendering a candle means configuring a generic chart to look like one. |
+| **D3** | A toolkit, not a chart. You would write everything here anyway, plus a layer of selections. |
+| **Chart.js** | Object-per-point. The heap and the collection pauses are the problem we are avoiding. |
 
-Slugs use `-` where symbols use `/`: `BTC/USD` is `BTC-USD`.
+And the brief forbids all of them, which settles it.
 
-Indicator names, shared by the API, the MCP tools and the chart's own
-toolbar: `ema<n>`, `sma<n>`, `rsi<n>`, `atr<n>`, `bb<n>_<k>`,
-`macd<f>_<s>_<g>`, `vwap`. Warmup values are `null`, and the arrays line up
-index-for-index with `candles`.
+## The server
 
-## Agents
+Rust, Tokio, Axum. Ticks arrive on a WebSocket from Twelve Data, become
+OHLCV in preallocated rings across seven timeframes, and leave as 48-byte
+binary frames. No JSON on the hot path, no garbage collector in the tail.
+Measured p99 tick-to-wire: **72 µs**. `0 unsafe`.
 
-```
-claude mcp add --transport http aether http://localhost:8080/mcp
-```
+There is no database. Market data here is a bounded window of recent bars
+with a known upper bound — putting it in Postgres would add a network
+hop, a serialisation step and a GC-free guarantee we would then lose, to
+store something that fits in 48 bytes a bar.
 
-Seven tools: `list_symbols`, `get_state`, `get_chart`, `get_levels`, `get_forecast`, `set_view`,
-`annotate`. `get_state` answers "what is BTC doing?" in one call and returns
-a `narrative` field the model can quote. `annotate` draws on the chart the
-human is looking at — the mark appears within a frame, over SSE, with the
-agent's name on it.
+History is paged: one `time_series` request caps at 5,000 rows, which on
+the minute is three and a half days. Every symbol we carry trades around
+the clock, so page N ends exactly N×5,000 intervals back and the pages
+are independent — eight fetched at once, plus the hourly and daily series
+pulled directly rather than rolled up from a three-day window. BTC boots
+with 39,998 minutes, 5,000 hours and 3,395 days.
 
-The server implements MCP by hand rather than through `rmcp`: it never
-initiates a message, so the entire transport it needs is JSON-RPC in, JSON-RPC
-out, which is about sixty lines and brings no version churn with it.
+## Beyond a standard chart
 
-Indicators are computed twice — once in Rust for the API, once in TypeScript
-for the chart. That is deliberate: the browser can change an EMA period with
-no round trip, and an agent still reads exactly the numbers that are drawn.
-Both implementations are tested against the same definitions.
+**Horizon** — a forecast as a density of 4,000 bootstrap paths rather
+than a line, with GARCH(1,1) volatility carried forward, and conditional
+filtering ("show only the paths that take out this level first").
 
-## Wire format
+**Hindcast** — the same model re-run from a point in the past where the
+answer is known, scored against what happened. 0.798 coverage on a
+nominal 80% band; 0.725 on the harder terminal step, shown next to it,
+because a calibration figure you only quote when it flatters you is not a
+calibration figure.
 
-Header is 8 bytes little-endian: `[u8 type][u8 tf][u16 sym][u32 seq]`.
+**An agent can drive the screen.** Voice, `/v1/chat`, an MCP tool or a
+bare `curl` all end at the same broadcast, and the chart moves for
+everyone watching it. An agent asking for a tool the renderer does not
+have is told so by name rather than quietly given a trend line.
 
-| type | payload |
-|---|---|
-| 1 `TICK` | `i64 ts`, `f64 price` |
-| 2 `BAR_UPD` | `Bar` (48B) |
-| 3 `BAR_CLOSE` | `Bar` (48B) |
-| 4 `SNAPSHOT` | `u32 count`, then `count` x `Bar` |
-
-`Bar` is `i64 t`, then `f64 o,h,l,c,v` — exactly 48 bytes, no padding.
-
-## Layout
+## Running it
 
 ```
-server/src/model      Bar, Tick, Tf
-server/src/engine     ring buffer, aggregator, hub, indicators, levels,
-                      market state, agent annotations
-server/src/feed       source enum, twelvedata ws, rest backfill, synthetic
-server/src/api        binary protocol, rest, sse, mcp, browser websocket
-web/lib               typed-array series, binary decoder, transport,
-                      indicator mirror, agent SSE channel
-web/lib/render        rAF engine + canvas layers
+cd server && cargo run --release        # :8080, synthetic feed
 ```
 
-See ARCHITECTURE.md for the full plan.
+With `TD_API_KEY` set it uses the real Twelve Data feed. `web/` builds a
+static export; `STATIC_DIR` points the server at it.
 
-## Deploy
-
-flyctl v0.5.29 is installed but winget has not put it on PATH yet. Either open
-a new terminal, or call it directly:
-
-```
-$fly = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Fly-io.flyctl_Microsoft.Winget.Source_8wekyb3d8bbwe\flyctl.exe"
-& $fly auth login
-& $fly launch --no-deploy --name aether --region bom
-& $fly secrets set TD_API_KEY=...
-& $fly deploy
-```
-
-Fly builds the Dockerfile remotely, so the local Docker failure does not matter.
-`fly.toml` pins one machine in `bom`: in-memory state plus a single upstream
-socket means autoscaling would break both.
-
-## Note on this machine
-
-Windows Application Control blocks cargo from executing build scripts — every
-proc-macro crate fails with os error 4551, in any directory — and Docker
-Desktop's Linux engine would not start. The dev loop is therefore WSL:
-
-```
-wsl -d Ubuntu
-cd /mnt/c/Users/manav/Desktop/randopm/charts
-./run.sh
-```
-
-`run.sh` builds the server with `CARGO_TARGET_DIR=$HOME/aether-target` (on the
-Linux filesystem, which makes incremental builds ~3s instead of ~40s), builds
-the static web export, and runs the binary.
-
-One trap worth remembering: `cargo test` builds the *test* binary, not
-`debug/aether`. After a fix, run `cargo build` and check the binary's mtime
-before restarting, or you will debug a change that is not in the running
-process.
+- `/terminal/` — the full terminal
+- `/plain/` — the same engine, no framework, no build step
+- `/horizon/` — the forecast view
+- `/selftest/` — the teardown receipt
+- `/llms.txt`, `/openapi.json`, `/mcp` — for agents

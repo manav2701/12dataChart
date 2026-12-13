@@ -28,6 +28,23 @@ impl Ring {
     pub fn last_mut(&mut self) -> Option<&mut Bar> { self.buf.back_mut() }
 
     #[inline]
+    /// The bar occupying `t`, if we still hold it.
+    ///
+    /// Bars are dense -- quiet periods are flat-filled -- so this is a
+    /// binary search over a sorted run, not a scan.
+    pub fn at_mut(&mut self, t: i64) -> Option<&mut Bar> {
+        let (mut lo, mut hi) = (0usize, self.buf.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            match self.buf[mid].t.cmp(&t) {
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+                std::cmp::Ordering::Equal => return self.buf.get_mut(mid),
+            }
+        }
+        None
+    }
+
     pub fn len(&self) -> usize { self.buf.len() }
 
     pub fn is_empty(&self) -> bool { self.buf.is_empty() }

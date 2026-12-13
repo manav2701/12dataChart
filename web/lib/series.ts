@@ -43,18 +43,55 @@ export class Series {
     this.t[i] = t; this.o[i] = o; this.h[i] = h; this.l[i] = l; this.c[i] = c; this.v[i] = v;
   }
 
-  /** Replace the newest bar if the timestamp matches, otherwise append. */
+  /**
+   * Apply one bar, wherever in time it belongs.
+   *
+   * Three cases, and the third is the one that is usually got wrong:
+   *
+   *  - Same timestamp as the newest bar: replace it. This is the common
+   *    path, a bar being revised while it is still open, and it is why
+   *    applying the same frame twice is harmless.
+   *  - Newer: append.
+   *  - OLDER than the newest bar: a correction that arrived late. This
+   *    used to be dropped on the floor with a comment calling it stale.
+   *    It is not stale -- it is the exchange, or our own reconnect,
+   *    telling us that a bar we have already drawn was wrong. Dropping it
+   *    leaves the chart permanently disagreeing with the venue, silently,
+   *    which is exactly the failure the sequence numbers exist to catch.
+   *
+   * A late bar is found by binary search and written in place. It cannot
+   * be inserted BETWEEN two bars, because the series is a dense array of
+   * fixed-width timeframe slots: a timestamp that lands between two bars
+   * is not a bar we are missing, it is a bar that does not belong to this
+   * timeframe, and that one is still refused.
+   */
   upsert(t: number, o: number, h: number, l: number, c: number, v: number) {
     const n = this.len;
-    if (n > 0 && this.t[n - 1] === t) {
+    if (n === 0) { this.push(t, o, h, l, c, v); return true; }
+
+    const last = this.t[n - 1];
+    if (t === last) {
       const i = n - 1;
       this.o[i] = o; this.h[i] = h; this.l[i] = l; this.c[i] = c; this.v[i] = v;
       return false;
     }
-    if (n > 0 && t < this.t[n - 1]) return false; // stale, ignore
-    this.push(t, o, h, l, c, v);
-    return true;
+    if (t > last) { this.push(t, o, h, l, c, v); return true; }
+
+    const i = this.indexAt(t);
+    if (i >= 0 && this.t[i] === t) {
+      this.o[i] = o; this.h[i] = h; this.l[i] = l; this.c[i] = c; this.v[i] = v;
+      this.corrections++;
+      return false;
+    }
+    // Older than everything we hold, or not on this timeframe's grid.
+    this.rejected++;
+    return false;
   }
+
+  /** Late bars that were applied in place. Shown, not hidden. */
+  corrections = 0;
+  /** Bars refused because no slot of theirs exists. Should stay at zero. */
+  rejected = 0;
 
   lastClose() {
     return this.len ? this.c[this.len - 1] : 0;
