@@ -98,16 +98,29 @@ fn interval_of(t: &str, words: &[&str]) -> Option<&'static str> {
         if i >= 2 && matches!(words[i - 2], "last" | "past" | "previous" | "recent") {
             continue;
         }
-        let n: usize = words.get(i.wrapping_sub(1)).and_then(|x| x.parse().ok()).unwrap_or(1);
-        return Some(match (unit, n) {
-            ("s", 1) => "1s",
-            ("s", _) => "5s",
-            ("min", 1) => "1min",
-            ("min", 5) => "5min",
-            ("min", 15) => "15min",
-            ("min", 60) => "1h",
-            ("min", _) => "1min",
-            ("h", _) => "1h",
+        // Digits first, then the word. Spoken aloud it is "fifteen minute",
+        // and this line used to try only `parse()`, fail, and fall through
+        // to `unwrap_or(1)` -- so "ethereum fifteen minute" quietly became a
+        // ONE minute chart. The app's own suggestion chip said exactly that
+        // sentence, so the canned demo prompt was wrong too.
+        let prev = words.get(i.wrapping_sub(1)).copied().unwrap_or("");
+        let n: i64 = prev
+            .parse::<i64>()
+            .ok()
+            .or_else(|| word_number(prev))
+            .unwrap_or(1);
+        return Some(match unit {
+            "s" if n <= 1 => "1s",
+            "s" => "5s",
+            // Nearest supported timeframe rather than a silent fall back to
+            // one minute: "ten minute" is far closer to 5 or 15 than to 1,
+            // and being quietly wrong is worse than being approximately
+            // right where the user can see it on the axis.
+            "min" => match nearest(n, &[(1, "1min"), (5, "5min"), (15, "15min"), (60, "1h")]) {
+                v => v,
+            },
+            "h" if n >= 24 => "1day",
+            "h" => "1h",
             _ => "1day",
         });
     }
@@ -151,6 +164,15 @@ fn window_of(words: &[&str]) -> Option<i64> {
 }
 
 /// Spoken numbers, because speech recognition writes "two hours" not "2".
+/// The closest supported timeframe to `n`, ties going to the shorter one.
+fn nearest(n: i64, table: &[(i64, &'static str)]) -> &'static str {
+    table
+        .iter()
+        .min_by_key(|(v, _)| ((n - v).abs(), *v))
+        .map(|(_, name)| *name)
+        .unwrap_or("1min")
+}
+
 fn word_number(w: &str) -> Option<i64> {
     Some(match w {
         "one" | "a" | "an" => 1,
@@ -163,8 +185,18 @@ fn word_number(w: &str) -> Option<i64> {
         "eight" => 8,
         "nine" => 9,
         "ten" => 10,
+        "eleven" => 11,
         "twelve" => 12,
+        "thirteen" => 13,
+        "fourteen" => 14,
         "fifteen" => 15,
+        "sixteen" => 16,
+        "seventeen" => 17,
+        "eighteen" => 18,
+        "nineteen" => 19,
+        "fourty" | "forty" => 40,
+        "fifty" => 50,
+        "ninety" => 90,
         "twenty" => 20,
         "thirty" => 30,
         "sixty" => 60,
@@ -402,6 +434,7 @@ fn is_filler(w: &str) -> bool {
             | "us" | "lets" | "let" | "chart" | "charts" | "graph" | "view" | "screen"
             | "hey" | "hi" | "hello" | "yo" | "ok" | "okay" | "bro" | "brother" | "man"
             | "sir" | "mate" | "dude" | "now" | "just" | "also" | "too" | "some" | "go"
+            | "candle" | "candles" | "bar" | "bars" | "timeframe" | "interval" | "please"
             | "back" | "add" | "turn" | "switch" | "change" | "bring" | "pull" | "open"
             | "display" | "draw" | "plz" | "thanks" | "thank" | "is" | "are" | "be"
             | "please." | "what" | "whats" | "s"
@@ -502,6 +535,29 @@ fn capitalise(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Speech gives you words, not digits, and the app's own suggestion
+    /// chip says "ethereum fifteen minute". That used to come back as a
+    /// ONE minute chart -- confidently, with no sign anything was wrong.
+    #[test]
+    fn spoken_numbers_pick_the_right_timeframe() {
+        for (line, want) in [
+            ("ethereum fifteen minute", "15min"),
+            ("ethereum fifteen minutes", "15min"),
+            ("show me five minute candles", "5min"),
+            ("bitcoin one hour", "1h"),
+            ("ethereum 15 minute", "15min"),
+            ("sixty minute chart", "1h"),
+            // Not a supported timeframe: round to the nearest, do not
+            // silently collapse to one minute.
+            ("ten minute candles", "5min"),
+            ("thirty minute bars", "15min"),
+        ] {
+            let i = parse(line, 101_000.0).unwrap_or_else(|| panic!("no parse: {line}"));
+            assert_eq!(i.cmd.interval.as_deref(), Some(want), "{line}");
+            assert!(i.confidence >= 0.55, "{line} scored {:.2}", i.confidence);
+        }
+    }
 
     /// The sentence a user actually typed at the deployed terminal, typo and
     /// all. It used to score 0.43, fall through to the model, and come back

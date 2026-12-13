@@ -19,7 +19,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Avatar, { type Emotion } from './Avatar';
 import { applyToTerminal } from '../lib/bridge';
 import { apiBase } from '../lib/transport';
-import { speak, stop as stopSpeech, voiceAvailable } from '../lib/speak';
+import {
+  setSpeaking, speak, stop as stopSpeech, voiceAvailable, warmVoices,
+} from '../lib/speak';
 
 interface Line { who: 'you' | 'aether'; text: string }
 
@@ -28,7 +30,7 @@ type Recognition = {
   continuous: boolean; interimResults: boolean; lang: string;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
   onend: (() => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
 };
 
 function recogniser(): Recognition | null {
@@ -44,6 +46,27 @@ const PROMPTS = [
   'what is happening right now',
 ];
 
+/**
+ * What language to listen in.
+ *
+ * Chrome's accuracy on accented English swings hard on this setting, and a
+ * hardcoded en-US is the worst available choice for a room in Dubai: it
+ * mishears Indian, Gulf and British English alike. The browser's own locale
+ * is a far better guess, and en-US is only the fallback.
+ */
+function sttLang(): string {
+  const l = typeof navigator !== 'undefined' ? navigator.language : '';
+  return /^en[-_]/i.test(l) ? l.replace('_', '-') : 'en-US';
+}
+
+/** What actually went wrong, in words, instead of a confused face. */
+const STT_ERROR: Record<string, string> = {
+  'not-allowed': 'The microphone is blocked. Allow it in the padlock menu next to the address bar, then press the mic again.',
+  'service-not-allowed': 'The browser refused the speech service. On Chrome this usually means the page is not on https, or a policy blocks it.',
+  network: 'Speech recognition needs the internet and could not reach the service. You can still type.',
+  'audio-capture': 'No microphone was found. Check the input device, then press the mic again.',
+};
+
 export default function Assistant() {
   const [open, setOpen] = useState(true);
   const [emotion, setEmotion] = useState<Emotion>('idle');
@@ -51,10 +74,23 @@ export default function Assistant() {
   const [level, setLevel] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
   const [draft, setDraft] = useState('');
-  const [speakBack, setSpeakBack] = useState(false);
+  // On by default. This is a voice agent; having to find a chip before it
+  // will say anything is most of what "voice isn't working" means. The
+  // chip is still there to turn it off, and browsers hold the first
+  // utterance until a click anyway, which the mic button provides.
+  const [speakBack, setSpeakBack] = useState(true);
   const rec = useRef<Recognition | null>(null);
+  // Whether the user asked it to stop, as opposed to the recogniser giving
+  // up on its own -- which it does constantly, and silently.
+  const halted = useRef(false);
+  const tries = useRef(0);
   const log = useRef<HTMLDivElement>(null);
   const revert = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Chrome loads its voice list asynchronously and the first getVoices()
+  // returns nothing, so the first spoken reply would otherwise come out in
+  // whatever default the browser had lying around.
+  useEffect(() => { warmVoices(); setSpeaking(true); }, []);
 
   // An expression that never resets reads as a frozen face, so every
   // non-idle mood decays unless something renews it.
@@ -92,6 +128,7 @@ export default function Assistant() {
       setLines((l) => [...l, { who: 'aether', text: reply }]);
 
       if (speakBack && voiceAvailable()) {
+        setSpeaking(true);
         mood('speaking', 0);
         setEmotion('speaking');
         speak(reply);
@@ -108,7 +145,7 @@ export default function Assistant() {
   }, [mood, speakBack]);
 
   const toggleMic = useCallback(() => {
-    if (listening) { rec.current?.stop(); return; }
+    if (listening) { halted.current = true; rec.current?.stop(); return; }
     const r = recogniser();
     if (!r) {
       setLines((l) => [...l, { who: 'aether', text: 'This browser has no speech recognition. Chrome or Edge do.' }]);
@@ -116,21 +153,64 @@ export default function Assistant() {
       return;
     }
     stopSpeech();
-    r.continuous = false;
+    halted.current = false;
+    tries.current = 0;
+
+    // Continuous, because the first version ended at the first pause: think
+    // for half a second mid-sentence and it stopped, returned nothing, and
+    // showed a confused cat. That is the failure in the screen recording.
+    r.continuous = true;
     r.interimResults = true;
-    r.lang = 'en-US';
+    r.lang = sttLang();
+
     r.onresult = (e) => {
       const last = e.results[e.results.length - 1];
       const text = last[0].transcript;
       setDraft(text);
       // A crude level, but enough to make the ring and the mouth feel alive.
       setLevel(Math.min(1, text.length / 40));
-      if (last.isFinal) void ask(text);
+      if (last.isFinal && text.trim()) {
+        // Stop before answering. Left running, the recogniser hears the
+        // spoken reply coming out of the speakers, transcribes it, and asks
+        // itself the question again -- which in a quiet demo room is an
+        // endless loop.
+        halted.current = true;
+        rec.current?.stop();
+        void ask(text);
+      }
     };
-    r.onerror = () => { setListening(false); mood('confused'); };
-    r.onend = () => { setListening(false); setLevel(0); setEmotion((e) => (e === 'listening' ? 'idle' : e)); };
+
+    r.onerror = (e) => {
+      const code = e?.error ?? '';
+      // Nothing heard yet is not a failure worth a message; onend restarts.
+      if (code === 'no-speech' || code === 'aborted') return;
+      halted.current = true;
+      const say = STT_ERROR[code] ?? `Speech recognition stopped (${code || 'unknown error'}). You can still type.`;
+      setLines((l) => [...l, { who: 'aether', text: say }]);
+      mood('confused');
+    };
+
+    r.onend = () => {
+      setLevel(0);
+      // Chrome ends the session after a few silent seconds whatever
+      // `continuous` says, so a pause before speaking used to kill it
+      // outright. Pick it back up a couple of times before giving up.
+      if (!halted.current && tries.current < 3) {
+        tries.current += 1;
+        try { r.start(); return; } catch { /* already starting; fall through */ }
+      }
+      setListening(false);
+      setEmotion((e) => (e === 'listening' ? 'idle' : e));
+    };
+
     rec.current = r;
-    r.start();
+    try {
+      r.start();
+    } catch {
+      setLines((l) => [...l, { who: 'aether', text: 'The microphone is already in use by something else.' }]);
+      mood('confused');
+      return;
+    }
     setListening(true);
     setEmotion('listening');
   }, [listening, ask, mood]);
@@ -160,7 +240,14 @@ export default function Assistant() {
         </div>
         <button
           className={`as-chip${speakBack ? ' on' : ''}`}
-          onClick={() => { setSpeakBack((v) => !v); if (speakBack) stopSpeech(); }}
+          onClick={() => {
+            const next = !speakBack;
+            setSpeakBack(next);
+            // speak.ts keeps its own flag; without this the chip lit up
+            // and nothing else happened.
+            setSpeaking(next);
+            if (!next) stopSpeech();
+          }}
           title="Speak the replies out loud"
         >voice</button>
         <button className="as-chip" onClick={() => setOpen(false)} aria-label="Hide">&times;</button>
