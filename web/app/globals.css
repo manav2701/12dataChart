@@ -1757,3 +1757,12 @@ body:has(.bn), body:has(.rv) { height: auto; min-height: 100%; }
 .bn-jump a:hover { text-decoration: underline; }
 .rv-next { margin: 18px 0 0; font-size: 13px; color: var(--dim); }
 .rv-next a { color: var(--accent-soft); }
+
+/* The side panel is a document, not a pane. `.term-panel-body > * {flex:1}`
+   is right for the full-width panels, which hold one chart each and should
+   stretch; applied to the forecast it stretched a tall stack of blocks to
+   the panel height, so its inner grid reported a height that did not
+   contain its own cells and the calibration text drew on top of the
+   drivers. Here the content sizes itself and the body scrolls. */
+.term-panel-side .term-panel-body { display: block; overflow-y: auto; }
+.term-panel-side .term-panel-body > * { flex: none; min-height: 0; }
