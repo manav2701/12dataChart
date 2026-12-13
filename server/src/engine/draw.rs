@@ -37,7 +37,7 @@ pub struct Draw {
 
 /// Spoken name -> TradeCanvas tool id, longest phrase first so "trend line"
 /// is not eaten by "line".
-const TOOLS: [(&str, &str); 34] = [
+const TOOLS: [(&str, &str); 36] = [
     ("fibonacci retracement", "fibRetracement"),
     ("fib retracement", "fibRetracement"),
     ("fibonacci extension", "fibExtension"),
@@ -54,6 +54,11 @@ const TOOLS: [(&str, &str); 34] = [
     ("vertical line", "verticalLine"),
     ("trend line", "trendLine"),
     ("trendline", "trendLine"),
+    // "draw lines from 9pm to 9:30" -- a bare "line" after a drawing verb
+    // is a trend line. It sits AFTER the compound names above, so
+    // "horizontal line" and "vertical line" still win.
+    ("lines", "trendLine"),
+    ("line", "trendLine"),
     ("long position", "longPosition"),
     ("short position", "shortPosition"),
     ("risk reward", "riskReward"),
@@ -129,6 +134,44 @@ pub fn civil_from_ms(ms: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
+/// A clock time in one token: "9pm", "930pm", "9:30pm", "21:30", "9am".
+/// Returns minutes past midnight.
+///
+/// Speech and hurried typing give times far more often than dates --
+/// "from 9pm last night to 930pm" -- and a parser that only knows
+/// calendar dates hands all of it to a language model.
+pub(crate) fn time_at(w: &str) -> Option<i64> {
+    let (body, pm, am) = if let Some(b) = w.strip_suffix("pm") {
+        (b, true, false)
+    } else if let Some(b) = w.strip_suffix("am") {
+        (b, false, true)
+    } else {
+        (w, false, false)
+    };
+    if body.is_empty() {
+        return None;
+    }
+    let (h, m) = if let Some((a, b)) = body.split_once(':') {
+        (a.parse::<i64>().ok()?, b.parse::<i64>().ok()?)
+    } else {
+        let n: i64 = body.parse().ok()?;
+        match body.len() {
+            // Bare digits are only a time when something marked them as
+            // one. "930pm" is half past nine; "930" on its own is a price.
+            3 | 4 if pm || am => (n / 100, n % 100),
+            1 | 2 if pm || am => (n, 0),
+            // 24-hour, but only with a colon, handled above. A bare "21"
+            // is a day of the month far more often than nine at night.
+            _ => return None,
+        }
+    };
+    if h > 23 || m > 59 {
+        return None;
+    }
+    let h = if pm && h < 12 { h + 12 } else if am && h == 12 { 0 } else { h };
+    Some(h * 60 + m)
+}
+
 /// Find a date in `words` starting at or after `from`. Accepts "13 dec",
 /// "dec 13", "13th december", "today", "yesterday". Returns the epoch ms of
 /// its midnight and the index just past it.
@@ -145,6 +188,23 @@ fn date_at(words: &[&str], from: usize, now_ms: i64) -> Option<(i64, usize)> {
             "today" | "now" => return Some((midnight(now_ms), i + 1)),
             "yesterday" => return Some((midnight(now_ms) - 86_400_000, i + 1)),
             _ => {}
+        }
+        // A clock time, on a day the sentence may name afterwards:
+        // "9pm last night", "930pm yesterday", otherwise today.
+        if let Some(mins) = time_at(words[i]) {
+            let mut day = midnight(now_ms);
+            let mut next = i + 1;
+            if words.get(i + 1) == Some(&"last") && words.get(i + 2) == Some(&"night") {
+                day -= 86_400_000;
+                next = i + 3;
+            } else if words.get(i + 1) == Some(&"yesterday") {
+                day -= 86_400_000;
+                next = i + 2;
+            } else if day + mins * 60_000 > now_ms {
+                // A time still ahead of us today was meant as last night.
+                day -= 86_400_000;
+            }
+            return Some((day + mins * 60_000, next));
         }
         // "13 dec" / "13th december"
         if let (Some(d), Some(m)) = (day_of(words[i]), words.get(i + 1).and_then(|w| month_of(w))) {
@@ -206,11 +266,12 @@ pub fn parse(line: &str, spot: f64, now_ms: i64) -> Option<Draw> {
 
     if let Some((t0, next)) = date_at(&words, 0, now_ms) {
         d.from_t = Some(t0);
-        // The second date ends the day, not starts it: "13th to 14th" means
-        // through the end of the 14th, which is what a person means and what
-        // makes a one-day range a day wide instead of zero.
         if let Some((t1, _)) = date_at(&words, next, now_ms) {
-            d.to_t = Some(t1 + 86_400_000);
+            // A second CALENDAR date means through the end of that day:
+            // "13th to 14th" should be a day wide, not zero. A clock time
+            // is already an instant and must be left exactly as given.
+            let whole_day = t1.rem_euclid(86_400_000) == 0 && t0.rem_euclid(86_400_000) == 0;
+            d.to_t = Some(if whole_day { t1 + 86_400_000 } else { t1 });
         }
     }
 
@@ -232,6 +293,40 @@ mod tests {
 
     /// 2026-12-13T00:00:00Z
     const NOW: i64 = 1_797_120_000_000;
+
+    #[test]
+    fn the_other_sentence_that_failed_in_production() {
+        // "canm you draw lines from 9pm last night to n930pm" -- typos and
+        // all, this went to the model and came back a 429.
+        let d = parse("can you draw lines from 9pm last night to 930pm", 101_000.0, NOW + 9 * 3_600_000)
+            .expect("should parse");
+        assert_eq!(d.tool, "trendLine");
+        // 9pm the previous evening ...
+        assert_eq!(d.from_t, Some(civil_to_ms(2026, 12, 12) + 21 * 3_600_000));
+        // ... to half past nine that same evening, NOT a day later.
+        assert_eq!(d.to_t, Some(civil_to_ms(2026, 12, 12) + 21 * 3_600_000 + 30 * 60_000));
+    }
+
+    #[test]
+    fn clock_times_in_every_shape_people_type_them() {
+        for (w, mins) in [
+            ("9pm", Some(21 * 60)), ("930pm", Some(21 * 60 + 30)),
+            ("9:30pm", Some(21 * 60 + 30)), ("9am", Some(9 * 60)),
+            ("12am", Some(0)), ("12pm", Some(12 * 60)),
+            ("21:30", Some(21 * 60 + 30)),
+            // Bare numbers are not times: "14" is a day, "930" is a price.
+            ("14", None), ("930", None), ("25pm", None), ("9:70pm", None),
+        ] {
+            assert_eq!(time_at(w), mins, "{w}");
+        }
+    }
+
+    #[test]
+    fn a_bare_line_still_loses_to_a_named_one() {
+        assert_eq!(parse("draw a horizontal line", 1.0, NOW).unwrap().tool, "horizontalLine");
+        assert_eq!(parse("draw a vertical line", 1.0, NOW).unwrap().tool, "verticalLine");
+        assert_eq!(parse("draw some lines", 1.0, NOW).unwrap().tool, "trendLine");
+    }
 
     #[test]
     fn civil_round_trips() {

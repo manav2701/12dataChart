@@ -17,6 +17,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createAetherFeed } from '../lib/feed/aether';
+import { applyToTerminal } from '../lib/bridge';
 import { gambitTheme, CANDLE_SCHEMES, type CandleScheme } from '../lib/gambit';
 
 const ALL_CHART_TYPES = [
@@ -43,6 +44,29 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
   // Mount once. The widget is imperative and owns its own DOM, so letting
   // React re-create it on every prop change would throw away the user's
   // drawings and layout -- the two things they would most mind losing.
+  // Listen for view commands from the SERVER, not just from the assistant
+  // in this tab.
+  //
+  // Every agent path -- the voice session, /v1/chat, the MCP tool, a plain
+  // curl -- ends at `push_view`, which broadcasts. Until now only the
+  // assistant component applied anything, so an agent talking to the API
+  // changed the chart for nobody. This is the "charts for people AND
+  // agents" promise actually wired up: whatever moves the chart moves it
+  // for everyone watching.
+  useEffect(() => {
+    if (!ready) return;
+    const es = new EventSource('/v1/events');
+    es.addEventListener('view', (e) => {
+      try {
+        // This stream names the symbol in the payload rather than the path,
+        // so the command is one level down.
+        const env = JSON.parse((e as MessageEvent).data);
+        applyToTerminal(env.data ?? env);
+      } catch { /* a command we do not understand leaves the chart alone */ }
+    });
+    return () => es.close();
+  }, [ready]);
+
   useEffect(() => {
     if (!host.current) return;
     let dead = false;

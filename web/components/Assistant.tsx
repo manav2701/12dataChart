@@ -17,7 +17,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Avatar, { type Emotion } from './Avatar';
-import { applyToTerminal } from '../lib/bridge';
 import { apiBase } from '../lib/transport';
 import {
   setSpeaking, speak, stop as stopSpeech, voiceAvailable, warmVoices,
@@ -69,7 +68,8 @@ function sttLang(): string {
 const STT_ERROR: Record<string, string> = {
   'not-allowed': 'The microphone is blocked. Allow it in the padlock menu next to the address bar, then press the mic again.',
   'service-not-allowed': 'The browser refused the speech service. On Chrome this usually means the page is not on https, or a policy blocks it.',
-  network: 'Speech recognition needs the internet and could not reach the service. You can still type.',
+  network:
+    'This browser blocks the speech service — Brave and some privacy builds ship it without the keys it needs, so it fails even online. Press live for real two-way voice, which does not use it.',
   'audio-capture': 'No microphone was found. Check the input device, then press the mic again.',
 };
 
@@ -134,8 +134,12 @@ export default function Assistant() {
       const j = await r.json();
       const reply: string = j.reply ?? 'I did not follow that.';
 
-      let changed: string | null = null;
-      for (const cmd of j.commands ?? []) changed = applyToTerminal(cmd) ?? changed;
+      // Deliberately NOT applied here. The server broadcasts every view
+      // command on /v1/events and the terminal applies it there, which is
+      // the only way an agent that never touched this tab can move the
+      // chart. Doing it in both places drew every shape twice.
+      const changed: string | null =
+        (j.commands ?? []).length > 0 ? 'the chart' : null;
 
       setLines((l) => [...l, { who: 'aether', text: reply }]);
 
@@ -192,12 +196,9 @@ export default function Assistant() {
           return [...l, { who: 'aether', text: t, live: true }];
         });
       },
-      onTool: (name, args, ok) => {
-        if (name === 'set_view' && ok) {
-          // The model changed the chart server-side; mirror it into the
-          // terminal the user is looking at.
-          applyToTerminal(args as Parameters<typeof applyToTerminal>[0]);
-        }
+      onTool: (_name, _args, ok) => {
+        // The server already broadcast the change; the terminal picks it up
+        // from /v1/events. Applying it here as well drew everything twice.
         mood(ok ? 'happy' : 'confused');
       },
       onLevel: (x) => setLevel(Math.min(1, x * 2.2)),
@@ -229,6 +230,12 @@ export default function Assistant() {
 
   const toggleMic = useCallback(() => {
     if (listening) { halted.current = true; rec.current?.stop(); return; }
+    // Prefer the live session. It is better everywhere, and on Brave it is
+    // the only thing that works at all: Brave ships the Web Speech API as
+    // a stub with no Google keys behind it, so webkitSpeechRecognition
+    // always fails `network` however good the connection is. Proven on the
+    // deployed site with the microphone already granted.
+    if (!voice.current && liveSupported()) { void toggleLive(); return; }
     const r = recogniser();
     if (!r) {
       setLines((l) => [...l, { who: 'aether', text: 'This browser has no speech recognition. Chrome or Edge do.' }]);
@@ -269,6 +276,7 @@ export default function Assistant() {
       if (code === 'no-speech' || code === 'aborted') return;
       halted.current = true;
       const say = STT_ERROR[code] ?? `Speech recognition stopped (${code || 'unknown error'}). You can still type.`;
+      // Brave reports `network` even online. Point at the thing that works.
       setLines((l) => [...l, { who: 'aether', text: say }]);
       mood('confused');
     };
@@ -296,7 +304,7 @@ export default function Assistant() {
     }
     setListening(true);
     setEmotion('listening');
-  }, [listening, ask, mood]);
+  }, [listening, ask, mood, toggleLive]);
 
   if (!open) {
     return (

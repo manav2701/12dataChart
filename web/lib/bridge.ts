@@ -66,6 +66,7 @@ export interface ViewCmdLike {
   last_ms?: number | null;
   reset?: boolean | null;
   draw?: DrawLike[] | null;
+  chart_type?: string | null;
 }
 
 /** How many anchors each tool needs. Anything unlisted takes two. */
@@ -85,6 +86,37 @@ const live = new Map<string, string>();
 function chart(): Chart | null {
   const a = (window as unknown as { __aether?: { chart?: Chart } }).__aether;
   return a?.chart ?? null;
+}
+
+/**
+ * The widget, when there is one.
+ *
+ * Symbol, timeframe and chart type have to go through the WIDGET, not the
+ * headless chart. Both objects have a `setSymbol`, which is the trap: the
+ * chart's changes an internal label and nothing else, so the call appears
+ * to work and the screen does not move. The widget owns the data feed and
+ * the toolbar, so it refetches and its buttons stay in step.
+ */
+function widget(): Record<string, (...a: unknown[]) => unknown> | null {
+  const a = (window as unknown as { __aether?: { widget?: unknown } }).__aether;
+  return (a?.widget as Record<string, (...a: unknown[]) => unknown>) ?? null;
+}
+
+/** Call the first of these that exists, widget before chart. */
+function drive(names: string[], ...args: unknown[]): boolean {
+  const w = widget() as unknown as Record<string, unknown> | null;
+  const c = chart() as unknown as Record<string, unknown> | null;
+  for (const host of [w, c]) {
+    if (!host) continue;
+    for (const n of names) {
+      const f = host[n];
+      if (typeof f === 'function') {
+        try { (f as (...a: unknown[]) => unknown).call(host, ...args); return true; }
+        catch { /* try the next one */ }
+      }
+    }
+  }
+  return false;
 }
 
 function add(c: Chart, aetherId: string) {
@@ -119,11 +151,15 @@ export function applyToTerminal(cmd: ViewCmdLike): string | null {
   const said: string[] = [];
 
   if (cmd.symbol) {
-    try { c.setSymbol?.(cmd.symbol); said.push(cmd.symbol); } catch { /* unknown symbol */ }
+    // The agent's tool schema speaks slugs ("ETH-USD") because that is what
+    // the REST paths use; the feed speaks display names ("ETH/USD"). One
+    // of them has to convert and it should not be the model.
+    const sym = cmd.symbol.includes('/') ? cmd.symbol : cmd.symbol.replace('-', '/');
+    if (drive(['setSymbol'], sym)) said.push(sym);
   }
   if (cmd.interval) {
     const tf = TF[cmd.interval] ?? cmd.interval;
-    try { c.setTimeframe?.(tf); said.push(tf); } catch { /* unknown interval */ }
+    if (drive(['switchTimeframe', 'setTimeframe'], tf)) said.push(tf);
   }
 
   // `indicators` is the complete set; `add`/`remove` are a delta. Doing the
@@ -135,6 +171,10 @@ export function applyToTerminal(cmd: ViewCmdLike): string | null {
   }
   if (cmd.remove) { for (const id of cmd.remove) drop(c, id); said.push(`dropped ${cmd.remove.join(', ')}`); }
   if (cmd.add) { for (const id of cmd.add) add(c, id); said.push(cmd.add.join(', ')); }
+
+  if (cmd.chart_type) {
+    if (drive(['applyChartType', 'setChartType'], cmd.chart_type)) said.push(cmd.chart_type);
+  }
 
   if (cmd.draw) {
     const done = cmd.draw.map((d) => drawOne(c, d)).filter(Boolean);

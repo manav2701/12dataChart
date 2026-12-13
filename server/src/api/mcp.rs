@@ -214,7 +214,7 @@ pub(crate) fn tools(hub: &Hub) -> Vec<Value> {
         }),
         json!({
             "name": "set_view",
-            "description": "Change what the human is looking at: symbol, interval, indicators, the span of history on screen, and the forecast. Every field is optional — send only what should change. The chart updates live for everyone watching that symbol. Use this whenever the person asks to see something, rather than describing what they would see.",
+            "description": "Change what the human is looking at: symbol, interval, chart type, indicators, drawings, the span of history on screen, and the forecast. Every field is optional — send only what should change. The chart updates live for everyone watching that symbol. Use this whenever the person asks to see something, rather than describing what they would see.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -248,6 +248,43 @@ pub(crate) fn tools(hub: &Hub) -> Vec<Value> {
                             "touches_above": { "type": "number", "description": "Condition the cloud on price reaching this level or higher." },
                             "touches_below": { "type": "number" },
                             "clear_condition": { "type": "boolean" }
+                        }
+                    },
+                    "chart_type": {
+                        "type": "string",
+                        "description": "How the bars are drawn. 'a line chart' is 'line'; 'bars' is 'bar'; 'Heikin Ashi' is 'heikinAshi'.",
+                        "enum": [
+                            "candlestick", "line", "area", "bar", "heikinAshi", "hollowCandle",
+                            "baseline", "renko", "lineBreak", "kagi", "pointAndFigure", "rangeBars",
+                            "volumeCandles", "hlcArea", "stepLine", "lineWithMarkers", "equivolume",
+                            "hiLo", "columns", "hlcBars", "dots", "stepArea", "spline",
+                            "smoothedHeikinAshi", "footprint"
+                        ]
+                    },
+                    "draw": {
+                        "type": "array",
+                        "description": "Draw on the chart. Give the tool and, when the person named one, a time window; leave the prices out and the chart anchors them to the swing high and low it finds there, which is what someone means by 'a fib from Monday to Tuesday'.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "tool": {
+                                    "type": "string",
+                                    "enum": [
+                                        "fibRetracement", "fibExtension", "trendLine", "ray",
+                                        "horizontalLine", "horizontalRay", "verticalLine",
+                                        "rectangle", "ellipse", "triangle", "arrow", "callout",
+                                        "parallelChannel", "regressionChannel", "pitchfork",
+                                        "longPosition", "shortPosition", "riskReward",
+                                        "measure", "priceRange", "dateRange", "gannFan"
+                                    ]
+                                },
+                                "from_t": { "type": "integer", "description": "Window start, epoch ms." },
+                                "to_t": { "type": "integer", "description": "Window end, epoch ms." },
+                                "from_price": { "type": "number" },
+                                "to_price": { "type": "number" },
+                                "text": { "type": "string" }
+                            },
+                            "required": ["tool"]
                         }
                     },
                     "note": { "type": "string", "description": "One short line shown on the chart saying what you changed and why." }
@@ -510,8 +547,13 @@ oldest first, t in unix milliseconds. Latest close {}.",
             let mut cmd: ViewCmd = serde_json::from_value(args.clone())
                 .map_err(|e| format!("could not read that view command: {e}"))?;
             // `symbol` arrives as a slug and leaves as a display name, so
-            // the browser does not have to know about slugs.
-            cmd.symbol = Some(name.clone());
+            // the browser does not have to know about slugs -- but only
+            // when the caller actually named one. Filling in the default
+            // would make every "set the chart type" call also yank each
+            // open chart back to the first symbol.
+            if args.get("symbol").is_some() {
+                cmd.symbol = Some(name.clone());
+            }
             cmd.sanitise();
             hub.push_view(id, &cmd)?;
             Ok(text(format!(

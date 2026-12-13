@@ -127,10 +127,12 @@ pub async fn chat(
     // --- the fast path --------------------------------------------------
     if let Some(i) = intent::parse(&msg, spot) {
         if i.confidence >= PARSER_FLOOR {
-            let mut cmd = i.cmd;
-            if cmd.symbol.is_none() {
-                cmd.symbol = Some(sym_name.clone());
-            }
+            let cmd = i.cmd;
+            // Deliberately NOT filling in the symbol. The command is
+            // broadcast as it stands, so a symbol the user never said
+            // would snap every open chart back to this request's default
+            // -- and switching symbol clears the drawings on it. "Switch
+            // to heikin ashi" used to send you back to Bitcoin.
             let target = cmd
                 .symbol
                 .as_deref()
@@ -175,8 +177,7 @@ pub async fn chat(
             // A wrong-but-plausible chart change beats an error message in
             // front of an audience, and the user can see what happened.
             if let Some(i) = intent::parse(&msg, spot) {
-                let mut cmd = i.cmd;
-                cmd.symbol.get_or_insert(sym_name.clone());
+                let cmd = i.cmd;
                 let _ = hub.push_view(id, &cmd);
                 return done(&hub, t0, ChatReply {
                     reply: format!("{} (the model is unreachable, so that was keyword matching)", i.reply),

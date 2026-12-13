@@ -93,15 +93,21 @@ pub async fn stream_symbol(
     sse(stream).into_response()
 }
 
-/// Everything, every symbol. Bar closes and annotations only — the tick-rate
-/// updates would be a fire hose with nothing on the other end able to use it.
+/// Everything, every symbol. Bar closes, annotations and view commands —
+/// the tick-rate updates would be a fire hose with nothing on the other end
+/// able to use it.
+///
+/// `view` is here so that a chart open in a browser follows an agent that
+/// never touched that browser. Every path that changes the view — the voice
+/// session, /v1/chat, the MCP tool, a plain curl — ends at `push_view`, and
+/// without this the agent moved the chart for nobody.
 pub async fn stream_events(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
     let names = hub.names.clone();
     let hello = Event::default().event("hello").data(
         serde_json::to_string(&json!({
             "service": "aether",
             "symbols": names.iter().map(|n| to_slug(n)).collect::<Vec<_>>(),
-            "events": ["close", "annotation"],
+            "events": ["close", "annotation", "view"],
         }))
         .unwrap_or_else(|_| "{}".into()),
     );
@@ -109,7 +115,7 @@ pub async fn stream_events(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
     let hub2 = hub.clone();
     let rx = BroadcastStream::new(hub.tx_json.subscribe()).filter_map(move |r| {
         let ev = r.ok()?;
-        if ev.kind != "close" && ev.kind != "annotation" {
+        if !matches!(ev.kind, "close" | "annotation" | "view") {
             return None;
         }
         // The per-symbol stream carries the symbol in its path; this one has

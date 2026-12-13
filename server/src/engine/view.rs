@@ -68,6 +68,12 @@ pub struct ViewCmd {
     pub last_ms: Option<i64>,
     #[serde(default)]
     pub horizon: Option<HorizonView>,
+    /// How the bars are drawn: candlestick, line, area, bar, heikinAshi,
+    /// renko and the rest. A person asking for "a line chart" is asking
+    /// for this, and until now nothing could hear them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart_type: Option<String>,
+
     /// Things to draw on the chart. The server says what and when; the
     /// browser resolves the prices, because it is the only side holding
     /// the bars that decide where a swing high actually is.
@@ -102,6 +108,7 @@ impl ViewCmd {
             && self.reset.is_none()
             && self.horizon.as_ref().is_none_or(|h| h.is_empty())
             && self.draw.as_ref().is_none_or(|d| d.is_empty())
+            && self.chart_type.is_none()
     }
 
     /// Clamp anything a model could get wrong into a range the chart can
@@ -168,6 +175,9 @@ impl ViewCmd {
         }
         if self.horizon.is_some() {
             p.push("horizon".into());
+        }
+        if let Some(c) = &self.chart_type {
+            p.push(c.clone());
         }
         if let Some(v) = &self.draw {
             for d in v {

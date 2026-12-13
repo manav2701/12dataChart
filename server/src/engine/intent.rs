@@ -235,6 +235,24 @@ const SYMBOLS: [(&str, &str); 12] = [
     ("doge", "DOGE/USD"), ("dogecoin", "DOGE/USD"),
 ];
 
+/// Spoken name -> TradeCanvas chart type, longest phrase first.
+///
+/// "Show it as a line" is one of the most common things anyone says to a
+/// chart and it used to reach a language model, which is absurd for a
+/// one-word lookup.
+const CHART_TYPES: [(&str, &str); 26] = [
+    ("smoothed heikin ashi", "smoothedHeikinAshi"),
+    ("heikin ashi", "heikinAshi"), ("heiken ashi", "heikinAshi"), ("heikinashi", "heikinAshi"),
+    ("hollow candle", "hollowCandle"), ("point and figure", "pointAndFigure"),
+    ("volume candle", "volumeCandles"), ("line break", "lineBreak"),
+    ("range bar", "rangeBars"), ("step line", "stepLine"), ("step area", "stepArea"),
+    ("hlc area", "hlcArea"), ("hlc bar", "hlcBars"), ("hi lo", "hiLo"),
+    ("equivolume", "equivolume"), ("footprint", "footprint"), ("baseline", "baseline"),
+    ("candlestick", "candlestick"), ("candle", "candlestick"),
+    ("renko", "renko"), ("kagi", "kagi"), ("spline", "spline"),
+    ("column", "columns"), ("area", "area"), ("line", "line"), ("bar", "bar"),
+];
+
 /// `fibRetracement` -> "fib retracement", for reading back out loud.
 fn spoken(tool: &str) -> String {
     let mut out = String::new();
@@ -343,6 +361,25 @@ pub fn parse(line: &str, spot: f64) -> Option<Intent> {
         hits += 1;
     }
 
+    // --- chart type -----------------------------------------------------
+    // Only when something asked for a rendering, so "the line is holding"
+    // and "volume bars" do not silently redraw the whole chart. Checked
+    // before drawings, because "draw it as a line" is a chart type and
+    // "draw a line" is a trend line, and the giveaway is the "as".
+    let as_a = has_any(&t, &["as a", "as", "switch to", "change to", "make it", "show it", "turn it into", "chart type", "style"]);
+    if as_a {
+        // People say "bars" and "hollow candles", not "bar" and "hollow
+        // candle", and `has` matches whole words.
+        if let Some((_, ty)) = CHART_TYPES
+            .iter()
+            .find(|(n, _)| has(&t, n) || has(&t, &format!("{n}s")))
+        {
+            cmd.chart_type = Some((*ty).to_string());
+            said.push(format!("{ty} chart"));
+            hits += 2;
+        }
+    }
+
     // --- drawings -------------------------------------------------------
     // Ahead of the horizon block because "draw a projection from X to Y" is
     // a drawing, not a forecast, and both would otherwise claim the line.
@@ -351,12 +388,20 @@ pub fn parse(line: &str, spot: f64) -> Option<Intent> {
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
     if let Some(d) = super::draw::parse(&t, spot, now_ms) {
-        said.push(format!("drew a {}", spoken(&d.tool)));
-        // Worth three: a tool name plus a verb is an unambiguous request,
-        // and without this the confidence floor sends it to the model --
-        // which is exactly the trip to a rate limit this avoids.
-        hits += 3;
-        cmd.draw = Some(vec![d]);
+        // The only word the two readings fight over is a bare "line".
+        // "show it as a line" is a chart type; "draw a fib from 9pm to 11pm
+        // as a line chart" is both, and the first version of this guard
+        // threw the drawing away whenever a chart type was named at all.
+        let bare_line = d.tool == "trendLine"
+            && !has_any(&t, &["trendline", "trend line"]);
+        if !(cmd.chart_type.is_some() && bare_line) {
+            said.push(format!("drew a {}", spoken(&d.tool)));
+            // Worth three: a tool name plus a verb is an unambiguous
+            // request, and without this the confidence floor sends it to
+            // the model -- the trip to a rate limit this avoids.
+            hits += 3;
+            cmd.draw = Some(vec![d]);
+        }
     }
 
     // --- horizon --------------------------------------------------------
@@ -435,6 +480,11 @@ fn is_filler(w: &str) -> bool {
             | "hey" | "hi" | "hello" | "yo" | "ok" | "okay" | "bro" | "brother" | "man"
             | "sir" | "mate" | "dude" | "now" | "just" | "also" | "too" | "some" | "go"
             | "candle" | "candles" | "bar" | "bars" | "timeframe" | "interval" | "please"
+            // chart types
+            | "candlestick" | "heikin" | "heiken" | "ashi" | "renko" | "kagi" | "spline"
+            | "hollow" | "baseline" | "equivolume" | "footprint" | "area" | "column"
+            | "columns" | "step" | "break" | "hlc" | "lo" | "hi" | "dots" | "point"
+            | "figure" | "as" | "style" | "type"
             | "back" | "add" | "turn" | "switch" | "change" | "bring" | "pull" | "open"
             | "display" | "draw" | "plz" | "thanks" | "thank" | "is" | "are" | "be"
             | "please." | "what" | "whats" | "s"
@@ -482,7 +532,7 @@ fn is_vocabulary(w: &str) -> bool {
             // trendline from yesterday to today" scored 0.43 and was sent
             // to the model, which then rate-limited and answered nothing.
             | "fib" | "fibonacci" | "retracement" | "retracemnt" | "extension"
-            | "trendline" | "trend" | "line" | "ray" | "rectangle" | "box"
+            | "trendline" | "trend" | "line" | "lines" | "ray" | "rectangle" | "box"
             | "channel" | "parallel" | "regression" | "ellipse" | "circle"
             | "triangle" | "arrow" | "callout" | "measure" | "pitchfork"
             | "gann" | "fan" | "horizontal" | "vertical" | "position"
@@ -490,12 +540,15 @@ fn is_vocabulary(w: &str) -> bool {
             | "range" | "mark" | "place" | "plot" | "draw" | "drawing"
             // dates, for the window a drawing spans
             | "from" | "between" | "until" | "till" | "through" | "since"
-            | "today" | "yesterday" | "th" | "st" | "nd" | "rd"
+            | "today" | "yesterday" | "tonight" | "night" | "morning" | "evening"
+            | "th" | "st" | "nd" | "rd"
             | "january" | "jan" | "february" | "feb" | "march" | "mar"
             | "april" | "apr" | "may" | "june" | "jun" | "july" | "jul"
             | "august" | "aug" | "september" | "sep" | "october" | "oct"
             | "november" | "nov" | "december" | "dec"
     ) || word_number(w).is_some()
+        // "9pm", "930pm", "21:30" are as much a value as "15min" is.
+        || super::draw::time_at(w).is_some()
         // "13th", "14th": an ordinal is a number wearing a suffix.
         || (w.len() > 2
             && matches!(&w[w.len() - 2..], "th" | "st" | "nd" | "rd")
@@ -536,6 +589,49 @@ fn capitalise(s: &str) -> String {
 mod tests {
     use super::*;
 
+    /// "Show it as a line" is a one-word lookup and must never reach a
+    /// model. The "as" is also what keeps it apart from a trend line.
+    #[test]
+    fn chart_types_are_a_lookup_not_a_model_call() {
+        for (line, want) in [
+            ("make it a line chart", "line"),
+            ("switch to heikin ashi", "heikinAshi"),
+            ("show it as bars", "bar"),
+            ("change to renko", "renko"),
+            ("switch to hollow candles", "hollowCandle"),
+            ("make it an area chart", "area"),
+        ] {
+            let i = parse(line, 101_000.0).unwrap_or_else(|| panic!("no parse: {line}"));
+            assert_eq!(i.cmd.chart_type.as_deref(), Some(want), "{line}");
+            assert!(i.confidence >= 0.55, "{line} scored {:.2}", i.confidence);
+        }
+    }
+
+    /// "draw a line" is a drawing; "show it as a line" is a chart type.
+    /// They share a word and must not share a meaning.
+    #[test]
+    fn a_drawn_line_and_a_line_chart_stay_apart() {
+        let drawn = parse("draw a line from 9pm to 10pm", 101_000.0).unwrap();
+        assert!(drawn.cmd.draw.is_some(), "should be a drawing");
+        assert_eq!(drawn.cmd.chart_type, None, "must not redraw the whole chart");
+
+        let typed = parse("show it as a line", 101_000.0).unwrap();
+        assert_eq!(typed.cmd.chart_type.as_deref(), Some("line"));
+        assert!(typed.cmd.draw.is_none(), "must not draw anything");
+
+        // And one sentence can legitimately ask for both.
+        let both = parse(
+            "ethereum fifteen minute as a line with bollinger, and draw a fib from 9pm to 11pm",
+            101_000.0,
+        ).unwrap();
+        assert_eq!(both.cmd.chart_type.as_deref(), Some("line"));
+        assert_eq!(both.cmd.interval.as_deref(), Some("15min"));
+        assert_eq!(
+            both.cmd.draw.as_ref().map(|d| d[0].tool.as_str()),
+            Some("fibRetracement"),
+        );
+    }
+
     /// Speech gives you words, not digits, and the app's own suggestion
     /// chip says "ethereum fifteen minute". That used to come back as a
     /// ONE minute chart -- confidently, with no sign anything was wrong.
@@ -567,6 +663,7 @@ mod tests {
     fn a_drawing_request_does_not_need_the_model() {
         for line in [
             "can you draw me fib retracemtn from 13th dec to14th dec",
+            "can you draw lines from 9pm last night to 930pm",
             "draw a trendline from yesterday to today",
             "draw a horizontal line at 101500",
             "mark a rectangle from 12 dec to 13 dec",
