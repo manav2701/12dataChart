@@ -1,4 +1,5 @@
 import Bench from '../../components/Bench';
+import Rivals from '../../components/Rivals';
 
 export const metadata = {
   title: 'Chart engine bench — Aether',
@@ -6,5 +7,10 @@ export const metadata = {
 };
 
 export default function Page() {
-  return <Bench />;
+  return (
+    <>
+      <Bench />
+      <Rivals />
+    </>
+  );
 }

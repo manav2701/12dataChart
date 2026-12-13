@@ -488,14 +488,15 @@ export default function Bench() {
         {source && <p><b>Data:</b> {source}</p>}
         <p><b>This browser:</b> {agent}</p>
         <p>
-          <b>One engine, not four.</b> A comparison against other charting
-          libraries would mean installing them, and this project has none: the
-          renderer is about 2,000 lines over the Canvas 2D API, which is the
-          whole point of it. So this page measures one engine honestly rather
-          than four engines badly. The cross-stack comparison that does exist
+          <b>Our engine on its own, first.</b> This section measures one
+          renderer carefully: about 2,000 lines over the Canvas 2D API, with
+          nothing underneath it. The comparison against five other charting
+          libraries is in the next section &mdash; they are fetched from a CDN
+          when you run it and form no part of what this site ships, so the
+          application still has three dependencies. The cross-stack comparison
           is in <code>bench/BENCHMARKS.md</code>, where the server&rsquo;s
-          ingest path is implemented four times over &mdash; Rust, Go, Node and
-          Python &mdash; and run on identical input.
+          ingest path is implemented several times over and run on identical
+          input.
         </p>
         <p>
           <b>What is not measured.</b> Network time to the feed, which depends
