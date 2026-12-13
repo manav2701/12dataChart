@@ -2,6 +2,7 @@ pub mod aggregator;
 pub mod annotations;
 pub mod automation;
 pub mod calibration;
+pub mod chaos;
 pub mod draw;
 pub mod horizon;
 pub mod horizon_store;

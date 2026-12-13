@@ -9,6 +9,8 @@ export interface Health {
     resyncs: number;
     /** Times the socket dropped and came back. */
     reconnects: number;
+    /** Frames that arrived after a later one. Applied, not repaired. */
+    late: number;
     /** Sequence number we expect on the next bar frame. 0 before the snapshot. */
     expect: number;
 }

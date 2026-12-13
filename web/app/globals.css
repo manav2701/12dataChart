@@ -1420,3 +1420,41 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
   .as { max-height: 78vh; width: 300px; left: auto; }
   .term-top { padding: 4px 10px; }
 }
+
+/* ---- break-it panel ------------------------------------------------- */
+.term-chaos-btn {
+  background: var(--elev); color: var(--dim); font: inherit; font-size: 11px;
+  border: 1px solid var(--line); border-radius: 7px; padding: 3px 9px; cursor: pointer;
+}
+.term-chaos-btn:hover { color: var(--text); }
+.term-chaos-btn.on {
+  background: #3a1d20; color: #ffb4b7; border-color: var(--down);
+}
+.term-chaos {
+  position: absolute; top: 84px; right: 14px; z-index: 40; width: 330px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 11px;
+  padding: 12px; box-shadow: 0 18px 44px rgba(0,0,0,.55);
+}
+.term-chaos-head b { display: block; font-size: 13px; margin-bottom: 4px; }
+.term-chaos-head span { display: block; color: var(--faint); font-size: 11px; line-height: 1.45; }
+.term-chaos-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 11px 0 0; }
+.term-chaos-row button {
+  background: var(--elev); color: var(--text); font: inherit; font-size: 11px;
+  border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; cursor: pointer;
+}
+.term-chaos-row button:hover { border-color: var(--accent-dim); }
+.term-chaos-row button.calm { margin-left: auto; color: var(--dim); }
+.term-chaos-hint {
+  margin: 9px 0 0; color: var(--accent); font-size: 11px; line-height: 1.45;
+}
+.term-chaos-tbl {
+  width: 100%; margin-top: 10px; border-collapse: collapse;
+  font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.term-chaos-tbl td { padding: 3px 0; color: var(--dim); }
+.term-chaos-tbl td:last-child { text-align: right; color: var(--text); }
+.term-chaos-tbl tr.sep td { border-top: 1px solid var(--line); padding-top: 7px; }
+.term-chaos-foot { margin: 9px 0 0; color: var(--faint); font-size: 11px; line-height: 1.45; }
+@media (max-width: 720px) {
+  .term-chaos { right: 8px; left: 8px; width: auto; top: 110px; }
+}

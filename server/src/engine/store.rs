@@ -33,6 +33,9 @@ pub struct SymbolStore {
 
 /// The single source of truth. One process owns it; everything reads through it.
 pub struct Hub {
+    /// Deliberate damage to the wire, off unless asked for, and
+    /// self-expiring when it is.
+    pub chaos: crate::engine::chaos::Chaos,
     /// Latency and throughput, measured in this process. Lives on the Hub
     /// because every path that is worth timing already has one.
     pub metrics: Metrics,
@@ -97,6 +100,7 @@ impl Hub {
         let (tx, _) = broadcast::channel(4096);
         let (tx_json, _) = broadcast::channel(1024);
         Arc::new(Hub {
+            chaos: crate::engine::chaos::Chaos::default(),
             metrics: Metrics::new(),
             anno: AnnoStore::new(Annotations::new(symbols.len())),
             autos: crate::engine::automation::AutomationStore::new(),

@@ -47,7 +47,7 @@ export class Feed {
     want = null;
     /** Held so close() can cancel it. A pending reconnect is a live timer. */
     retry;
-    health = { gaps: 0, resyncs: 0, reconnects: 0, expect: 0 };
+    health = { gaps: 0, resyncs: 0, reconnects: 0, late: 0, expect: 0 };
     opened = false;
     /**
      * The symbol id the current snapshot established. Null between asking
@@ -132,8 +132,23 @@ export class Feed {
                 this.health.expect = d.seq + 1;
                 return;
             }
-            // Out of order or missing. Either way the series can no longer be
-            // trusted, so stop reasoning about it and ask for the truth.
+            // A number BELOW the one we were expecting is not a loss. It is a
+            // frame that overtook another and arrived out of order, and we
+            // already hold everything up to `expect`. The decoder has just
+            // written it into the bar it belongs to -- an upsert keyed on
+            // timestamp, so this is exactly the correction the venue intended
+            // and nothing further is needed.
+            //
+            // This used to resync here, which was wasteful and, worse,
+            // misleading: it reported a gap that had not happened and threw
+            // away a correct series to re-download it. Only a number ABOVE
+            // what we expect means frames went missing.
+            if (d.seq < this.health.expect) {
+                this.bump({ late: this.health.late + 1 });
+                return;
+            }
+            // Genuinely missing frames. The series can no longer be trusted,
+            // so stop reasoning about it and ask for the truth.
             this.bump({ gaps: this.health.gaps + 1, expect: 0 });
             if (this.want)
                 this.send(this.want);

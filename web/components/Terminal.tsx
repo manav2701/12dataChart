@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Series } from '../lib/series';
 import { ChartEngine, Stats } from '../lib/render/engine';
 import { Feed, Health, Status, apiBase } from '../lib/transport';
+import Chaos from './Chaos';
 import { MSG_BAR_CLOSE, MSG_BAR_UPD, MSG_SNAPSHOT, TF_MS } from '../lib/proto';
 import { parseSpec } from '../lib/indicators';
 import { CHART_TYPES, CHART_TYPE_LABEL, type ChartType } from '../lib/render/styles';
@@ -47,9 +48,13 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
   const [inds, setInds] = useState<string[]>(['ema20', 'ema50']);
   const [status, setStatus] = useState<Status>('connecting');
   const [stats, setStats] = useState<Stats>({ fps: 0, bars: 0, visible: 0, drawMs: 0 });
-  const [health, setHealth] = useState<Health>({ gaps: 0, resyncs: 0, reconnects: 0, expect: 0 });
+  const [health, setHealth] = useState<Health>({ gaps: 0, resyncs: 0, reconnects: 0, late: 0, expect: 0 });
   const [last, setLast] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  // Late bars applied in place. The series counts them itself, so this
+  // is a read of the truth rather than a tally kept alongside it.
+  const [corrections, setCorrections] = useState(0);
+  const [rejected, setRejected] = useState(0);
 
   // The SSE handler is created once but needs today's symbol, interval and
   // indicator set, so it reads them through a ref rather than closing over
@@ -61,7 +66,14 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
     seriesRef.current = series;
 
     const engine = new ChartEngine(hostRef.current!, series, TF_MS[tf]);
-    engine.onStats = setStats;
+    engine.onStats = (st) => {
+      setStats(st);
+      // Piggy-backed on the stats tick rather than given a timer of its
+      // own: one more interval to forget in destroy() for a number that
+      // changes at most once a frame.
+      setCorrections(series.corrections);
+      setRejected(series.rejected);
+    };
     engineRef.current = engine;
 
     const feed = new Feed(series, {
@@ -201,12 +213,14 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
         */}
         <span
           className={`term-health${recovered ? ' term-health-hit' : ''}`}
-          title={`${health.gaps} sequence gaps, ${health.resyncs} server resyncs, ${health.reconnects} reconnects`}
+              title={`${health.gaps} sequence gaps, ${health.resyncs} server resyncs, ${health.reconnects} reconnects, ${health.late} frames applied out of order`}
         >
           {recovered === 0
             ? 'no gaps'
             : `recovered ${recovered}`}
         </span>
+
+        <Chaos corrections={corrections} rejected={rejected} late={health.late} />
       </div>
 
       <div ref={hostRef} className="term-host" />

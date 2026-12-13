@@ -50,6 +50,73 @@ pub async fn metrics(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
     Json(m)
 }
 
+/// What chaos is doing, or did.
+pub async fn chaos_get(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
+    Json(hub.chaos.snapshot(crate::engine::store::now_ms()))
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+pub struct ChaosReq {
+    /// Percent of frames to discard on the way to each browser.
+    pub drop_pct: u32,
+    /// Percent to send twice.
+    pub dup_pct: u32,
+    /// Percent to hold back so the next frame overtakes them.
+    pub reorder_pct: u32,
+    /// Freeze each socket this long, once.
+    pub stall_ms: u32,
+    /// Cut every open socket, once.
+    pub disconnect: bool,
+    /// How long the settings live. Defaults to thirty seconds and is
+    /// capped at five minutes; there is no way to leave this on.
+    pub window_ms: Option<i64>,
+    /// Turn everything off now.
+    pub calm: bool,
+}
+
+/// Break the feed on purpose.
+///
+/// Damage is applied where frames leave for a browser, never to the
+/// rings. The server keeps the correct bars throughout, so a client that
+/// spots a gap and asks again gets the truth -- which is exactly what
+/// recovery from a real outage looks like, and the reason this proves
+/// anything at all.
+pub async fn chaos_set(
+    State(hub): State<Arc<Hub>>,
+    Json(req): Json<ChaosReq>,
+) -> impl IntoResponse {
+    let now = crate::engine::store::now_ms();
+
+    if req.calm {
+        hub.chaos.calm();
+        return Json(json!({
+            "ok": true,
+            "note": "chaos off; counters kept",
+            "state": hub.chaos.snapshot(now),
+        }));
+    }
+
+    let window = req.window_ms.unwrap_or(crate::engine::chaos::DEFAULT_WINDOW_MS);
+    hub.chaos.arm(
+        req.drop_pct,
+        req.dup_pct,
+        req.reorder_pct,
+        req.stall_ms,
+        window,
+        now,
+    );
+    if req.disconnect {
+        hub.chaos.cut_sockets();
+    }
+
+    Json(json!({
+        "ok": true,
+        "note": "the store is untouched; only the wire is damaged",
+        "state": hub.chaos.snapshot(now),
+    }))
+}
+
 /// Zero the counters and start measuring from now.
 pub async fn metrics_reset(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
     hub.metrics.reset();

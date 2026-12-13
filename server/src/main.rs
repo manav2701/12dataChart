@@ -104,6 +104,10 @@ async fn main() -> anyhow::Result<()> {
             axum::routing::post(api::chat::post_view),
         )
         .route("/v1/metrics", get(api::rest::metrics))
+        .route(
+            "/v1/chaos",
+            get(api::rest::chaos_get).post(api::rest::chaos_set),
+        )
         .route("/v1/metrics/reset", axum::routing::post(api::rest::metrics_reset))
         .route("/ws", get(api::ws_human::handler))
         .layer(axum::middleware::from_fn_with_state(
