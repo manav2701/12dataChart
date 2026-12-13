@@ -41,11 +41,17 @@ struct BatchItem {
 
 /// One round trip for every symbol. Credits are per-minute, so this runs once
 /// at boot and the result is cached on disk; it is never refetched.
-pub async fn backfill_batch(
+/// One page of history. `end_ms` is the newest bar wanted, inclusive; absent
+/// means "up to now". Pages are independent because every symbol we carry
+/// trades around the clock, so the Nth page back is always N*outputsize
+/// intervals earlier -- which is what lets us fetch them all at once instead
+/// of walking backwards one request at a time.
+pub async fn backfill_page(
     api_key: &str,
     symbols: &[String],
     tf: Tf,
     outputsize: usize,
+    end_ms: Option<i64>,
 ) -> anyhow::Result<HashMap<String, Vec<Bar>>> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
@@ -57,8 +63,10 @@ pub async fn backfill_batch(
             format!("r{i}"),
             serde_json::json!({
                 "url": format!(
-                    "/time_series?symbol={}&interval={}&outputsize={}&order=asc&timezone=UTC",
-                    urlencode(s), tf.label(), outputsize
+                    "/time_series?symbol={}&interval={}&outputsize={}&order=asc&timezone=UTC{}",
+                    urlencode(s), tf.label(), outputsize,
+                    end_ms.map(|t| format!("&end_date={}", urlencode(&fmt_dt(t))))
+                        .unwrap_or_default()
                 )
             }),
         );
@@ -135,6 +143,34 @@ fn parse_dt(s: &str) -> Option<i64> {
     Some((days_from_civil(y, mo, da) * 86400 + h * 3600 + mi * 60 + se) * 1000)
 }
 
+/// unix ms -> "YYYY-MM-DD HH:MM:SS" (UTC), the shape Twelve Data wants.
+pub fn fmt_dt(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let (y, mo, d) = civil_from_days(days);
+    format!(
+        "{y:04}-{mo:02}-{d:02} {:02}:{:02}:{:02}",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+/// Howard Hinnant's civil_from_days, the inverse of the function below.
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
 /// Howard Hinnant's days_from_civil.
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
@@ -147,7 +183,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 fn urlencode(s: &str) -> String {
-    s.replace('/', "%2F")
+    s.replace('/', "%2F").replace(' ', "%20").replace(':', "%3A")
 }
 
 /// Deterministic synthetic history, so the renderer has 100k+ bars to scroll

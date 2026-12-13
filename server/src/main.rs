@@ -144,24 +144,8 @@ async fn boot_history(cfg: &Config, hub: &Arc<Hub>) {
     let now = feed::synthetic::now_ms();
 
     if let Some(key) = &cfg.api_key {
-        match feed::rest::backfill_batch(key, &cfg.symbols, Tf::M1, 5000).await {
-            Ok(map) => {
-                let mut any = false;
-                for (sym, bars) in &map {
-                    if bars.is_empty() { continue; }
-                    if let Some(id) = hub.id_of(sym) {
-                        hub.load_history(id, Tf::M1, bars);
-                        rollup(hub, id, bars);
-                        any = true;
-                    }
-                }
-                if any {
-                    tracing::info!("history loaded from upstream");
-                    return;
-                }
-                tracing::warn!("upstream returned no usable history; falling back to synthetic");
-            }
-            Err(e) => tracing::warn!(error = %e, "backfill failed; falling back to synthetic"),
+        if load_upstream(key, cfg, hub, now).await {
+            return;
         }
     }
 
@@ -173,9 +157,91 @@ async fn boot_history(cfg: &Config, hub: &Arc<Hub>) {
     tracing::info!(bars = cfg.synth_history_bars, "synthetic history loaded");
 }
 
+
+/// Twelve Data caps one request at 5000 bars. That is three and a half days of
+/// minutes -- less depth than the synthetic feed it replaces, and the whole
+/// claim of this chart is that it pans a hundred thousand bars without
+/// stuttering. So we fetch `M1_PAGES` pages at once rather than one, and pull
+/// the hourly and daily series directly instead of rolling them up out of a
+/// three-day window. Every symbol we carry trades around the clock, so page N
+/// ends exactly N*5000 intervals back and the pages do not have to be walked
+/// in order.
+const PAGE: usize = 5000;
+const M1_PAGES: i64 = 8;
+
+async fn load_upstream(key: &str, cfg: &Config, hub: &Arc<Hub>, now: i64) -> bool {
+    let mut jobs = tokio::task::JoinSet::new();
+    for page in 0..M1_PAGES {
+        let (k, syms) = (key.to_string(), cfg.symbols.clone());
+        let end = now - page * PAGE as i64 * Tf::M1.ms();
+        jobs.spawn(async move {
+            (Tf::M1, feed::rest::backfill_page(&k, &syms, Tf::M1, PAGE, Some(end)).await)
+        });
+    }
+    for tf in [Tf::H1, Tf::D1] {
+        let (k, syms) = (key.to_string(), cfg.symbols.clone());
+        jobs.spawn(async move {
+            (tf, feed::rest::backfill_page(&k, &syms, tf, PAGE, None).await)
+        });
+    }
+
+    // symbol -> timeframe -> bars, merged across pages.
+    let mut got: HashMap<(String, usize), Vec<model::Bar>> = HashMap::new();
+    while let Some(done) = jobs.join_next().await {
+        let Ok((tf, res)) = done else { continue };
+        match res {
+            Ok(map) => {
+                for (sym, bars) in map {
+                    got.entry((sym, tf.idx())).or_default().extend(bars);
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, tf = tf.label(), "backfill page failed"),
+        }
+    }
+
+    let mut any = false;
+    for sym in &cfg.symbols {
+        let Some(id) = hub.id_of(sym) else { continue };
+        let mut m1 = Vec::new();
+        for tf in [Tf::M1, Tf::H1, Tf::D1] {
+            let Some(bars) = got.remove(&(sym.clone(), tf.idx())) else { continue };
+            let bars = dedupe(bars);
+            if bars.is_empty() { continue; }
+            tracing::info!(symbol = %sym, tf = tf.label(), bars = bars.len(), "history");
+            if tf == Tf::M1 { m1 = bars.clone(); }
+            hub.load_history(id, tf, &bars);
+            any = true;
+        }
+        if !m1.is_empty() {
+            // M5 and M15 are cheap to derive and nobody scrolls 40,000 bars of
+            // them; H1 and D1 came down real, so leave them alone.
+            rollup(hub, id, &m1);
+            // load_history sets last price from whatever ran last, and D1 is
+            // stale by up to a day. The minute series is the live one.
+            hub.load_history(id, Tf::M1, &m1);
+        }
+    }
+
+    if any {
+        tracing::info!("history loaded from upstream");
+    } else {
+        tracing::warn!("upstream returned no usable history; falling back to synthetic");
+    }
+    any
+}
+
+/// Pages overlap at their seams and an upstream can repeat a bar. The ring
+/// assumes strictly increasing timestamps, so collapse duplicates here rather
+/// than letting the renderer find them.
+fn dedupe(mut bars: Vec<model::Bar>) -> Vec<model::Bar> {
+    bars.sort_unstable_by_key(|b| b.t);
+    bars.dedup_by_key(|b| b.t);
+    bars
+}
+
 /// Build the higher timeframes from the 1-minute series we just loaded.
 fn rollup(hub: &Arc<Hub>, id: u16, m1: &[model::Bar]) {
-    for tf in [Tf::M5, Tf::M15, Tf::H1, Tf::D1] {
+    for tf in [Tf::M5, Tf::M15] {
         let step = tf.ms();
         let mut out: Vec<model::Bar> = Vec::new();
         for b in m1 {
