@@ -137,7 +137,10 @@ export default function Automations() {
             <span className="au-sub">Seven conditions the engine already knows how to check.</span>
           </div>
           <div className="au-cards">
-            {templates.map((t) => (
+            {/* Three, not the full catalogue. A first screen that offers a
+                dozen choices is a screen nobody starts from; the rest are
+                reachable once one of these exists. */}
+            {templates.slice(0, 3).map((t) => (
               <button key={t.id} className="au-card" onClick={() => setDraft(t)}>
                 <span className="au-card-top" />
                 <span className="au-card-row">

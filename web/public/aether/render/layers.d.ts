@@ -37,6 +37,15 @@ export interface View {
 }
 export declare function niceStep(raw: number): number;
 export declare function fmtPrice(p: number, step?: number): string;
+/**
+ * Axis labels on the viewer's own clock, not UTC.
+ *
+ * A chart that says 09:37 while the person reading it has 13:37 on their
+ * wrist cannot be talked to: they ask for a line "from 9:37", the server
+ * resolves it somewhere else, and the drawing lands hours away with
+ * nothing on screen to explain it. The axis, the replay clock and the
+ * words people say are now one clock, and it is the local one.
+ */
 export declare function fmtTime(ms: number, spanMs: number): string;
 /** Grid, price axis, time axis. Repainted only when the viewport changes. */
 export declare function drawGrid(ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series, tfMs: number): void;

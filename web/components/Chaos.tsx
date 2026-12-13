@@ -113,7 +113,7 @@ export default function Chaos({
       });
       setState((await r.json()).state);
     } catch {
-      setHint('could not reach the server to break it');
+      setHint('Could not reach the server to break it.');
     }
   }
 
@@ -130,7 +130,7 @@ export default function Chaos({
         onClick={() => setOpen((v) => !v)}
         title="Break the feed on purpose and watch it recover"
       >
-        {state?.active ? `breaking · ${Math.ceil(state.ends_in_ms / 1000)}s` : 'break it'}
+        {state?.active ? `Breaking · ${Math.ceil(state.ends_in_ms / 1000)}s` : 'Break it'}
       </button>
 
       {open && (
@@ -149,8 +149,8 @@ export default function Chaos({
                 {p.label}
               </button>
             ))}
-            <button className="calm" onClick={() => fire({ calm: true }, 'back to normal')}>
-              stop
+            <button className="calm" onClick={() => fire({ calm: true }, 'Back to normal.')}>
+              Stop
             </button>
           </div>
 
@@ -158,14 +158,14 @@ export default function Chaos({
 
           <table className="term-chaos-tbl">
             <tbody>
-              <tr><td>frames dropped</td><td>{did?.frames_dropped ?? 0}</td></tr>
-              <tr><td>frames sent twice</td><td>{did?.frames_duplicated ?? 0}</td></tr>
-              <tr><td>frames reordered</td><td>{did?.frames_reordered ?? 0}</td></tr>
-              <tr><td>sockets frozen</td><td>{did?.sockets_stalled ?? 0}</td></tr>
-              <tr><td>sockets cut</td><td>{did?.sockets_cut ?? 0}</td></tr>
-              <tr className="sep"><td>frames applied out of order</td><td>{late}</td></tr>
-              <tr><td>bars corrected in place</td><td>{corrections}</td></tr>
-              <tr><td>bars too old to place</td><td>{rejected}</td></tr>
+              <tr><td>Frames dropped</td><td>{did?.frames_dropped ?? 0}</td></tr>
+              <tr><td>Frames sent twice</td><td>{did?.frames_duplicated ?? 0}</td></tr>
+              <tr><td>Frames reordered</td><td>{did?.frames_reordered ?? 0}</td></tr>
+              <tr><td>Sockets frozen</td><td>{did?.sockets_stalled ?? 0}</td></tr>
+              <tr><td>Sockets cut</td><td>{did?.sockets_cut ?? 0}</td></tr>
+              <tr className="sep"><td>Frames applied out of order</td><td>{late}</td></tr>
+              <tr><td>Bars corrected in place</td><td>{corrections}</td></tr>
+              <tr><td>Bars too old to place</td><td>{rejected}</td></tr>
             </tbody>
           </table>
 

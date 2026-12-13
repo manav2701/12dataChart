@@ -66,15 +66,24 @@ export function fmtPrice(p: number, step = 0) {
   return p.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
 }
 
+/**
+ * Axis labels on the viewer's own clock, not UTC.
+ *
+ * A chart that says 09:37 while the person reading it has 13:37 on their
+ * wrist cannot be talked to: they ask for a line "from 9:37", the server
+ * resolves it somewhere else, and the drawing lands hours away with
+ * nothing on screen to explain it. The axis, the replay clock and the
+ * words people say are now one clock, and it is the local one.
+ */
 export function fmtTime(ms: number, spanMs: number) {
   const d = new Date(ms);
   const p = (n: number) => String(n).padStart(2, '0');
-  if (spanMs < 2 * 86_400_000) return `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+  if (spanMs < 2 * 86_400_000) return `${p(d.getHours())}:${p(d.getMinutes())}`;
   if (spanMs < 400 * 86_400_000) {
-    const m = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];
-    return `${d.getUTCDate()} ${m}`;
+    const m = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
+    return `${d.getDate()} ${m}`;
   }
-  return String(d.getUTCFullYear());
+  return String(d.getFullYear());
 }
 
 /** Grid, price axis, time axis. Repainted only when the viewport changes. */
@@ -88,7 +97,7 @@ export function drawGrid(
   const step = niceStep(range / 6);
   ctx.strokeStyle = THEME.grid;
   ctx.fillStyle = THEME.dim;
-  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '11px var(--font-mono, ui-monospace), SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 1;
@@ -407,7 +416,7 @@ function label(
   ctx: CanvasRenderingContext2D, x: number, y: number, text: string,
   bg: string, fg: string, align: 'left' | 'center',
 ) {
-  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '11px var(--font-mono, ui-monospace), SFMono-Regular, Menlo, monospace';
   const w = ctx.measureText(text).width + 10;
   const h = 16;
   const rx = align === 'center' ? x - w / 2 : x;
@@ -462,7 +471,7 @@ export function drawOverlays(
   for (const l of osc) if (!keys.includes(l.paneKey)) keys.push(l.paneKey);
   const bandH = g.oscH / keys.length;
 
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '10px var(--font-mono, ui-monospace), SFMono-Regular, Menlo, monospace';
   keys.forEach((key, bi) => {
     const band = osc.filter((l) => l.paneKey === key);
     const top = oscTop(g) + bi * bandH;
@@ -657,7 +666,7 @@ export function drawAnnos(
   if (!annos.length || s.len === 0) return;
   const tLeft = s.t[Math.max(0, Math.min(s.len - 1, Math.floor(v.i0)))];
   const tRight = s.t[Math.max(0, Math.min(s.len - 1, Math.ceil(v.i0 + v.span)))];
-  ctx.font = '11px ui-system, -apple-system, system-ui, sans-serif';
+  ctx.font = '11px var(--font-sans, system-ui), -apple-system, sans-serif';
 
   let hovered: { a: Anno; x: number; y: number } | null = null;
 
@@ -698,7 +707,7 @@ export function drawAnnos(
         // full width rather than between the anchors, because the levels
         // are what price is being watched against later -- a fib that
         // stops where you drew it tells you nothing about tomorrow.
-        ctx.font = '10px ui-system, -apple-system, system-ui, sans-serif';
+        ctx.font = '10px var(--font-sans, system-ui), -apple-system, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         for (const r of FIBS) {

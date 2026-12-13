@@ -137,6 +137,23 @@ counted rather than silently discarded.
 **Duplicates are free.** Every operation is idempotent: applying the same
 frame twice leaves the chart identical.
 
+### Breaking it on purpose
+
+The **break it** button in the terminal, or `POST /v1/chaos`, damages the
+feed on request: drop, duplicate or reorder a percentage of frames,
+freeze a socket, or cut it. "The open" does several at once.
+
+```
+curl -X POST localhost:8080/v1/chaos -H 'content-type: application/json' \
+  -d '{"drop_pct": 10, "dup_pct": 5, "window_ms": 30000}'
+```
+
+Damage is applied at the socket, never to the store, so when a client
+notices a hole and asks again the server has the right answer. Settings
+expire on their own (30 seconds by default, 5 minutes at most), and
+`{"calm": true}` ends a run early. The endpoint is unauthenticated: on a
+public deployment anyone can use it.
+
 ## Rendering
 
 Canvas 2D, three layers — background (grid, axes), main (bars,
@@ -211,10 +228,11 @@ nominal 80% band; 0.725 on the harder terminal step, shown next to it,
 because a calibration figure you only quote when it flatters you is not a
 calibration figure.
 
-**Synchronised multi-timeframe replay.** The highest-scoring request we
-found anywhere (231 points, asked for in 2022, still unbuilt): step
-through history and watch the minute, five-minute and fifteen-minute
-charts advance together on one clock.
+**Synchronised multi-timeframe replay.** Step through history and watch
+the minute, five-minute and fifteen-minute charts advance together on one
+clock. TradingView has had synchronised replay across a multi-chart
+layout since July 2024, so this is not something it lacks; here it needs
+no layout setup.
 
 The part every half-implementation gets wrong is lookahead. At replay
 time T, partway through a fifteen-minute period, that pane must show the
@@ -242,10 +260,68 @@ and reports `not in this feed` when it does not, because every crypto
 pair on Twelve Data returns zero and a percentile over a column of zeros
 would be a confident-looking lie.
 
+**Drawing tools.** Fourteen, on a rail at the left of the terminal:
+trend line, ray, extended line, arrow, horizontal line and ray, vertical
+and cross line, rectangle, ellipse, Fibonacci retracement, measure,
+marker and text note, with an eraser and undo. A drawing is stored in
+time and price, never pixels, so it holds its bars through pan, zoom, a
+timeframe switch and a reload. They are kept per symbol in the browser's
+local storage. One geometry function feeds both the painter and the
+eraser, so what you see is what you can hit.
+
 **An agent can drive the screen.** Voice, `/v1/chat`, an MCP tool or a
 bare `curl` all end at the same broadcast, and the chart moves for
 everyone watching it. An agent asking for a tool the renderer does not
 have is told so by name rather than quietly given a trend line.
+
+## Measuring it
+
+Two benchmarks, because there are two questions and one answer would be
+dishonest about the other.
+
+**`/bench/` measures the renderer in your browser.** Press the button and
+it builds 100,000 one-minute bars -- the most recent 5,000 real, the rest
+extended from those real moves so the data has a market's shape rather
+than a random walk's -- then times first candle, pan and zoom frame rates
+and worst frames, tick to frame, a 100,000-bar snapshot decode against
+the same bars as JSON, six indicators recomputed over the lot, a
+timeframe switch and the drawing hit test. Nothing is recorded: a
+benchmark table from someone else's laptop tells you about their laptop.
+If the page is not being painted -- a background tab, a covered window --
+it says so and stops, rather than showing a frame rate measured on frames
+that never happened.
+
+**`bench/` measures the ingest path four times over.** One tick in, seven
+timeframes updated, one bar out, implemented in Rust, Go, Node and Python
+against a stream generated from the same seed; `bash bench/run.sh` runs
+them one at a time. All four report the same 13,636 late corrections and 6
+dropped ticks out of two million, which is how you know they did the same
+work. Results and what they do and do not prove are in
+[bench/BENCHMARKS.md](bench/BENCHMARKS.md). The short version: Rust and Go
+are the same answer (99.5 ns against 118.5 ns a tick), Node is 9.5x
+slower and still fast enough, CPython is 92x slower and is not, and the
+binary wire format beats JSON by 2.4x in bytes and far more in the work
+of encoding and decoding them.
+
+## Three bugs the fuzzers found
+
+Worth naming, because they are the argument for writing them:
+
+- **A spoken time range could come out backwards.** "930pm ... yesterday"
+  put the end before the start; a backwards window is not refused
+  downstream, so the browser quietly fell back to whatever was on screen
+  and drew the shape somewhere nobody asked for. Indistinguishable from
+  the drawing tool being broken, which is how it was first reported.
+- **A truncated binary frame threw out of the socket handler.** A frame
+  cut short by a proxy or a server mid-deploy raised a `RangeError` where
+  nothing catches it: no reconnect, no log, a chart that has simply
+  stopped. The snapshot case cleared the series *before* reading it, so a
+  short snapshot emptied the chart on its way out.
+- **A malformed view command took the whole command down.** The object
+  comes back from a model; `{"symbol": {}}` threw on `.replace`, losing
+  the valid half of the command with it. Every field is checked for its
+  type now, and anything unusable is reported as refused rather than
+  silently skipped.
 
 ## Running it
 

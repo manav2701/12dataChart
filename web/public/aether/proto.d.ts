@@ -29,14 +29,15 @@ export interface Decoded {
  * a 1,480 chart, and the price scale then covers both.
  */
 export declare function peek(buf: ArrayBuffer): {
+    readonly kind: 0;
+    readonly tf: 0;
+    readonly sym: 0;
+    readonly seq: 0;
+} | {
     kind: number;
     tf: number;
     sym: number;
     seq: number;
 };
-/**
- * Decode one binary frame straight into the series. No intermediate objects,
- * no JSON.parse: a 5000-bar snapshot is 240KB here against ~1.4MB of JSON.
- */
 export declare function decode(buf: ArrayBuffer, s: Series): Decoded;
 export declare const TF_MS: Record<string, number>;

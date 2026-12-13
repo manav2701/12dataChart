@@ -267,7 +267,10 @@ fn spoken(tool: &str) -> String {
 
 /// Parse a line. `spot` is the current price of the symbol on screen, used
 /// only to tell a price apart from a period length.
-pub fn parse(line: &str, spot: f64) -> Option<Intent> {
+/// `tz_min` is the viewer's offset from UTC in minutes, so a spoken clock
+/// time lands on the bar they were pointing at rather than on the one the
+/// server's own timezone would choose.
+pub fn parse(line: &str, spot: f64, tz_min: i64) -> Option<Intent> {
     let t = norm(line);
     let words: Vec<&str> = t.split_whitespace().collect();
     if words.is_empty() {
@@ -387,7 +390,7 @@ pub fn parse(line: &str, spot: f64) -> Option<Intent> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    if let Some(d) = super::draw::parse(&t, spot, now_ms) {
+    if let Some(d) = super::draw::parse(&t, spot, now_ms, tz_min) {
         // The only word the two readings fight over is a bare "line".
         // "show it as a line" is a chart type; "draw a fib from 9pm to 11pm
         // as a line chart" is both, and the first version of this guard
@@ -402,6 +405,15 @@ pub fn parse(line: &str, spot: f64) -> Option<Intent> {
             hits += 3;
             cmd.draw = Some(vec![d]);
         }
+    }
+
+    // --- replay ---------------------------------------------------------
+    // Before horizon, because "replay the forecast" is a request to open
+    // replay and horizon would otherwise claim the sentence.
+    if has_any(&t, &["replay", "rewind", "play back", "playback", "step through"]) {
+        cmd.panel = Some("replay".into());
+        said.push("opened replay".into());
+        hits += 2;
     }
 
     // --- horizon --------------------------------------------------------
@@ -432,6 +444,12 @@ pub fn parse(line: &str, spot: f64) -> Option<Intent> {
         }
         hits += 1;
         cmd.horizon = Some(h);
+        // The forecast lives in a panel on the terminal; asking for it
+        // should bring that panel up rather than change a cone nobody can
+        // see.
+        if cmd.panel.is_none() {
+            cmd.panel = Some("horizon".into());
+        }
     }
 
     if cmd.is_empty() {
@@ -535,6 +553,7 @@ fn is_vocabulary(w: &str) -> bool {
             | "trendline" | "trend" | "line" | "lines" | "ray" | "rectangle" | "box"
             | "channel" | "parallel" | "regression" | "ellipse" | "circle"
             | "triangle" | "arrow" | "callout" | "measure" | "pitchfork"
+            | "replay" | "rewind" | "playback"
             | "gann" | "fan" | "horizontal" | "vertical" | "position"
             | "long" | "short" | "risk" | "reward" | "head" | "shoulders"
             | "range" | "mark" | "place" | "plot" | "draw" | "drawing"
@@ -601,7 +620,7 @@ mod tests {
             ("switch to hollow candles", "hollowCandle"),
             ("make it an area chart", "area"),
         ] {
-            let i = parse(line, 101_000.0).unwrap_or_else(|| panic!("no parse: {line}"));
+            let i = parse(line, 101_000.0, 0).unwrap_or_else(|| panic!("no parse: {line}"));
             assert_eq!(i.cmd.chart_type.as_deref(), Some(want), "{line}");
             assert!(i.confidence >= 0.55, "{line} scored {:.2}", i.confidence);
         }
@@ -611,11 +630,11 @@ mod tests {
     /// They share a word and must not share a meaning.
     #[test]
     fn a_drawn_line_and_a_line_chart_stay_apart() {
-        let drawn = parse("draw a line from 9pm to 10pm", 101_000.0).unwrap();
+        let drawn = parse("draw a line from 9pm to 10pm", 101_000.0, 0).unwrap();
         assert!(drawn.cmd.draw.is_some(), "should be a drawing");
         assert_eq!(drawn.cmd.chart_type, None, "must not redraw the whole chart");
 
-        let typed = parse("show it as a line", 101_000.0).unwrap();
+        let typed = parse("show it as a line", 101_000.0, 0).unwrap();
         assert_eq!(typed.cmd.chart_type.as_deref(), Some("line"));
         assert!(typed.cmd.draw.is_none(), "must not draw anything");
 
@@ -623,6 +642,7 @@ mod tests {
         let both = parse(
             "ethereum fifteen minute as a line with bollinger, and draw a fib from 9pm to 11pm",
             101_000.0,
+            0,
         ).unwrap();
         assert_eq!(both.cmd.chart_type.as_deref(), Some("line"));
         assert_eq!(both.cmd.interval.as_deref(), Some("15min"));
@@ -649,7 +669,7 @@ mod tests {
             ("ten minute candles", "5min"),
             ("thirty minute bars", "15min"),
         ] {
-            let i = parse(line, 101_000.0).unwrap_or_else(|| panic!("no parse: {line}"));
+            let i = parse(line, 101_000.0, 0).unwrap_or_else(|| panic!("no parse: {line}"));
             assert_eq!(i.cmd.interval.as_deref(), Some(want), "{line}");
             assert!(i.confidence >= 0.55, "{line} scored {:.2}", i.confidence);
         }
@@ -669,7 +689,7 @@ mod tests {
             "mark a rectangle from 12 dec to 13 dec",
             "draw fib",
         ] {
-            let i = parse(line, 101_000.0).unwrap_or_else(|| panic!("no parse: {line}"));
+            let i = parse(line, 101_000.0, 0).unwrap_or_else(|| panic!("no parse: {line}"));
             assert!(i.cmd.draw.is_some(), "no drawing: {line}");
             assert!(
                 i.confidence >= 0.55,
@@ -682,7 +702,7 @@ mod tests {
     const SPOT: f64 = 101_000.0;
 
     fn p(s: &str) -> Intent {
-        parse(s, SPOT).unwrap_or_else(|| panic!("no intent parsed from {s:?}"))
+        parse(s, SPOT, 0).unwrap_or_else(|| panic!("no intent parsed from {s:?}"))
     }
 
     #[test]
@@ -789,12 +809,12 @@ mod tests {
 
     #[test]
     fn things_that_are_not_commands_are_refused() {
-        assert!(parse("", SPOT).is_none());
-        assert!(parse("hello", SPOT).is_none());
-        assert!(parse("what do you think about the market", SPOT).is_none());
-        assert!(parse("why did it drop", SPOT).is_none());
+        assert!(parse("", SPOT, 0).is_none());
+        assert!(parse("hello", SPOT, 0).is_none());
+        assert!(parse("what do you think about the market", SPOT, 0).is_none());
+        assert!(parse("why did it drop", SPOT, 0).is_none());
         // "what if" with nothing to condition on is a question, not a view.
-        assert!(parse("what if i am wrong", SPOT).is_none());
+        assert!(parse("what if i am wrong", SPOT, 0).is_none());
     }
 
     /// A long question that happens to contain one keyword should score

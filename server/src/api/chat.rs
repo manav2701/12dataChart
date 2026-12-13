@@ -57,6 +57,13 @@ pub struct ChatBody {
     /// talk to the same endpoint without stepping on each other.
     #[serde(default)]
     pub history: Vec<Turn>,
+    /// The viewer's offset from UTC in minutes (+240 in Dubai), as the
+    /// browser reports it. Spoken clock times are resolved against this,
+    /// so "from 9:37 to 10:15" means the viewer's morning and not the
+    /// server's. An agent that sends nothing gets UTC, which is the only
+    /// answer that is right for a caller with no clock of its own.
+    #[serde(default)]
+    pub tz_offset_min: Option<i64>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -130,7 +137,8 @@ pub async fn chat(
     let spot = hub.last_price(id);
 
     // --- the fast path --------------------------------------------------
-    if let Some(i) = intent::parse(&msg, spot) {
+    let tz = body.tz_offset_min.unwrap_or(0).clamp(-840, 840);
+    if let Some(i) = intent::parse(&msg, spot, tz) {
         if i.confidence >= PARSER_FLOOR {
             let cmd = i.cmd;
             // Deliberately NOT filling in the symbol. The command is
@@ -202,7 +210,7 @@ pub async fn chat(
             // Fall back to whatever the parser made of it, however little.
             // A wrong-but-plausible chart change beats an error message in
             // front of an audience, and the user can see what happened.
-            if let Some(i) = intent::parse(&msg, spot) {
+            if let Some(i) = intent::parse(&msg, spot, tz) {
                 let cmd = i.cmd;
                 let _ = hub.push_view(id, &cmd);
                 return done(&hub, t0, ChatReply {

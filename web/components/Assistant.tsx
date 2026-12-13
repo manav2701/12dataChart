@@ -105,7 +105,7 @@ export default function Assistant() {
   // will say anything is most of what "voice isn't working" means. The
   // chip is still there to turn it off, and browsers hold the first
   // utterance until a click anyway, which the mic button provides.
-  const [speakBack, setSpeakBack] = useState(true);
+  const [speakBack] = useState(true);
   const rec = useRef<Recognition | null>(null);
   // The good voice: real audio both ways through Gemini Live. Kept beside
   // the browser recogniser rather than replacing it, because this one needs
@@ -196,7 +196,14 @@ export default function Assistant() {
       const r = await fetch(`${apiBase()}/v1/chat`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message: said }),
+        // The viewer's clock goes with the question. "From 9:37 to 10:15"
+        // means the morning they are having, and without this the server
+        // resolved it against UTC -- which in Dubai put every drawing four
+        // hours from where it was asked for.
+        body: JSON.stringify({
+          message: said,
+          tz_offset_min: -new Date().getTimezoneOffset(),
+        }),
       });
       const j = await r.json();
       const reply: string = j.reply ?? 'I did not follow that.';
@@ -389,7 +396,25 @@ export default function Assistant() {
   return (
     <aside className="as" aria-label="Aether assistant">
       <header className="as-top">
-        <Avatar emotion={emotion} size={46} level={level} />
+        <button className="as-close" onClick={() => setOpen(false)} aria-label="Hide the assistant">
+          &times;
+        </button>
+        {/*
+          The avatar IS the microphone. It was a picture beside two chips
+          called "voice" and "live", which is three controls for one idea
+          and no clue which to press. Now the face you are talking to is
+          the thing you press to start talking, and its expression is the
+          only status display.
+        */}
+        <button
+          className={`as-face${live ? ' live' : ''}${liveState === 'opening' ? ' opening' : ''}`}
+          onClick={() => void toggleLive()}
+          disabled={liveState === 'opening'}
+          aria-pressed={live}
+          aria-label={live ? 'End the live voice session' : 'Start talking to Aether'}
+        >
+          <Avatar emotion={emotion} size={104} level={level} />
+        </button>
         <div className="as-id">
           <b>Aether</b>
           <span>{
@@ -398,30 +423,11 @@ export default function Assistant() {
             : emotion === 'speaking' ? 'speaking'
             : emotion === 'confused' ? 'did not follow'
             : emotion === 'happy' ? 'done'
-            : live ? 'live \u2014 just talk'
-            : liveState === 'opening' ? 'connecting\u2026'
-            : 'ask for what you want to see'
+            : live ? 'Listening \u2014 just talk'
+            : liveState === 'opening' ? 'Connecting\u2026'
+            : 'Tap the cat to talk, or type below'
           }</span>
         </div>
-        <button
-          className={`as-chip${speakBack ? ' on' : ''}`}
-          onClick={() => {
-            const next = !speakBack;
-            setSpeakBack(next);
-            // speak.ts keeps its own flag; without this the chip lit up
-            // and nothing else happened.
-            setSpeaking(next);
-            if (!next) stopSpeech();
-          }}
-          title="Speak the replies out loud"
-        >voice</button>
-        <button
-          className={`as-chip${live ? ' live' : ''}`}
-          onClick={() => void toggleLive()}
-          disabled={liveState === 'opening'}
-          title="Real speech both ways, through Gemini Live"
-        >{liveState === 'opening' ? '\u2026' : 'live'}</button>
-        <button className="as-chip" onClick={() => setOpen(false)} aria-label="Hide">&times;</button>
       </header>
 
       <div className="as-log" ref={log}>
@@ -455,11 +461,11 @@ export default function Assistant() {
           className={`as-mic${listening ? ' on' : ''}`}
           onClick={toggleMic}
           aria-label={listening ? 'Stop listening' : 'Start listening'}
-        >{listening ? '\u25a0' : '\u25cf'}</button>
+        >{listening ? 'Stop' : 'Talk'}</button>
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="ethereum 15 minute with bollinger"
+          placeholder="Ask for what you want to see"
           aria-label="Ask Aether"
         />
         <button type="submit" className="as-go" aria-label="Send">&crarr;</button>

@@ -29,8 +29,17 @@ const SPEEDS = [1, 4, 15, 60];
 /** How much history to replay through. 1,440 minutes is a day. */
 const WINDOW = 1_440;
 
+/**
+ * The replay clock, on the viewer's wall.
+ *
+ * It used to read UTC, which meant the number here, the number on the
+ * chart axis and the number a person says out loud were three different
+ * numbers. One clock, and it is theirs.
+ */
 function clock(ms: number) {
-  return new Date(ms).toISOString().slice(11, 16) + ' UTC';
+  return new Date(ms).toLocaleTimeString(undefined, {
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  });
 }
 
 export default function Replay() {
@@ -163,11 +172,11 @@ export default function Replay() {
         </select>
 
         <button className="rp-play" onClick={toggle} disabled={!ready}>
-          {playing ? '❚❚ pause' : '▶ play'}
+          {playing ? '❚❚ Pause' : '▶ Play'}
         </button>
 
         <button onClick={() => clockRef.current?.step(MIN)} disabled={!ready || playing}>
-          step a minute
+          Step a minute
         </button>
 
         <span className="rp-speeds">
@@ -203,7 +212,7 @@ export default function Replay() {
               <b>{p.label}</b>
               {i === PANES.length - 1 && partial && (
                 <span className="rp-partial">
-                  bar in progress · {Math.round(partial.pctComplete)}% ·{' '}
+                  Bar in progress · {Math.round(partial.pctComplete)}% ·{' '}
                   {Math.round(partial.remainingMs / MIN)} min to close
                 </span>
               )}

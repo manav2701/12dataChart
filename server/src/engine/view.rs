@@ -83,6 +83,16 @@ pub struct ViewCmd {
     /// Snap back to the live edge at the default zoom.
     #[serde(default)]
     pub reset: Option<bool>,
+
+    /// A panel to bring up on the terminal: "horizon", "replay", or
+    /// "none" to put whatever is open away.
+    ///
+    /// Horizon and Replay began as pages of their own, which meant asking
+    /// for a forecast navigated away from the chart you were asking
+    /// about. They are panels over the terminal now, and this is how an
+    /// agent opens one -- the same command the toolbar button sends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
     /// A line to show on the chart saying what just happened and why, so a
     /// view that changed under the user's hands explains itself.
     #[serde(default)]

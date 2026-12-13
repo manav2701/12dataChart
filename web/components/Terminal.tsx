@@ -25,7 +25,10 @@ import { Reading, unusual } from '../lib/unusual';
 import { MSG_BAR_CLOSE, MSG_BAR_UPD, MSG_SNAPSHOT, TF_MS } from '../lib/proto';
 import { parseSpec } from '../lib/indicators';
 import { CHART_TYPES, CHART_TYPE_LABEL, type ChartType } from '../lib/render/styles';
-import { applyToChart, type ViewCmdLike } from '../lib/drive';
+import { applyToChart, type Panel, type ViewCmdLike } from '../lib/drive';
+import HorizonPanel from './HorizonPanel';
+import Replay from './Replay';
+import { Forecast, fetchForecast, fetchHindcast } from '../lib/horizon';
 import { CANDLE_SCHEMES, type CandleScheme } from '../lib/gambit';
 import { applyScheme } from '../lib/theme';
 import { setCurrentSymbol } from '../lib/current';
@@ -81,6 +84,22 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
   // indicator set, so it reads them through a ref rather than closing over
   // the values it was born with.
   const applyRef = useRef<(c: ViewCmdLike) => void>(() => {});
+
+  /**
+   * Horizon and Replay, as overlays rather than pages of their own.
+   *
+   * They were two separate routes, which meant asking for a forecast of
+   * the chart in front of you navigated away from that chart -- different
+   * symbol, different timeframe, nothing carried over. Here they open over
+   * the terminal, on the symbol already on screen, and close back to it.
+   * Neither is open by default: the chart is still the point.
+   */
+  const [panel, setPanel] = useState<Panel>('none');
+  const [fc, setFc] = useState<Forecast | null>(null);
+  const [hzModel, setHzModel] = useState('filtered_bootstrap');
+  const [hzSteps, setHzSteps] = useState(60);
+  const [hzGhosts, setHzGhosts] = useState(false);
+  const [hzBack, setHzBack] = useState<number | null>(null);
 
   const [tool, setTool] = useState<Tool>('cursor');
   const [drawn, setDrawn] = useState(0);
@@ -193,6 +212,58 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
   }, [type]);
 
   useEffect(() => {
+    engineRef.current?.setGhosts(hzGhosts);
+  }, [hzGhosts]);
+
+  /**
+   * The forecast, polled while its panel is open and torn down when it is
+   * not. Polled rather than streamed because it is recomputed on bar close
+   * and a 46KB density grid does not belong on the tick socket.
+   */
+  useEffect(() => {
+    if (panel !== 'horizon') {
+      engineRef.current?.setForecast(null);
+      setFc(null);
+      return;
+    }
+    let stop = false;
+    let ctl: AbortController | null = null;
+
+    const tick = async () => {
+      ctl?.abort();
+      ctl = new AbortController();
+      const opts = { symbol, interval: tf, steps: hzSteps, model: hzModel };
+      try {
+        const f = hzBack != null
+          ? await fetchHindcast({ ...opts, back: hzBack }, ctl.signal)
+          : await fetchForecast(opts, ctl.signal);
+        if (stop) return;
+        setFc(f);
+        engineRef.current?.setForecast(f);
+      } catch {
+        // A dropped poll is not worth tearing the cone down for.
+      }
+    };
+    tick();
+    // A hindcast is anchored to a bar that already closed, so its answer
+    // cannot change; re-polling would restart the crossfade for nothing.
+    const iv = hzBack != null ? null : setInterval(tick, 2000);
+    return () => {
+      stop = true;
+      ctl?.abort();
+      if (iv) clearInterval(iv);
+    };
+  }, [panel, symbol, tf, hzModel, hzSteps, hzBack]);
+
+  // Replay paints itself green and red, which is right for a study tool and
+  // wrong for the terminal underneath it. Closing it puts the palette back.
+  useEffect(() => {
+    if (panel === 'replay') return;
+    const s = CANDLE_SCHEMES[scheme];
+    applyScheme(s.up, s.down);
+  }, [panel, scheme]);
+
+  useEffect(() => {
     engineRef.current?.setMarkUnusual(marks);
   }, [marks]);
 
@@ -229,6 +300,7 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
     const r = applyToChart(e, s, cmd, {
       symbol, interval: tf, indicators: inds,
       setSymbol, setInterval: setTf, setIndicators: setInds, setChartType: setType,
+      setPanel, setHorizonSteps: setHzSteps, setHorizonModel: setHzModel,
     });
     const bits: string[] = [];
     if (r.note) bits.push(r.note);
@@ -278,7 +350,7 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
                   cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id])
               }
             >
-              {id}
+              {id.toUpperCase()}
             </button>
           ))}
         </div>
@@ -311,8 +383,27 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
           onClick={() => setMarks((v) => !v)}
           title="Mark every bar whose range is in the top 5% for its time of day"
         >
-          mark unusual
+          Mark unusual
         </button>
+
+        <div className="seg" role="group" aria-label="Panels">
+          <button
+            className={panel === 'horizon' ? 'on' : ''}
+            aria-pressed={panel === 'horizon'}
+            onClick={() => setPanel((p) => (p === 'horizon' ? 'none' : 'horizon'))}
+            title="A forecast as a density of simulated paths, scored against its own history"
+          >
+            Horizon
+          </button>
+          <button
+            className={panel === 'replay' ? 'on' : ''}
+            aria-pressed={panel === 'replay'}
+            onClick={() => setPanel((p) => (p === 'replay' ? 'none' : 'replay'))}
+            title="Step through history on three timeframes at once"
+          >
+            Replay
+          </button>
+        </div>
 
         <Chaos corrections={corrections} rejected={rejected} late={health.late} />
       </div>
@@ -325,8 +416,45 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
           onUndo={() => engineRef.current?.undoDrawing()}
           onClear={() => engineRef.current?.clearDrawings()}
         />
-        <div ref={hostRef} className="term-host" />
+        <div ref={hostRef} className="term-host">
+          {panel === 'horizon' && (
+            <aside className="term-panel term-panel-side" aria-label="Horizon">
+              <header className="term-panel-top">
+                <b>Horizon</b>
+                <button onClick={() => setPanel('none')} aria-label="Close Horizon">&times;</button>
+              </header>
+              <div className="term-panel-body">
+                <HorizonPanel
+                  fc={fc}
+                  model={hzModel}
+                  onModel={setHzModel}
+                  steps={hzSteps}
+                  onSteps={setHzSteps}
+                  enabled
+                  onToggle={() => setPanel('none')}
+                  ghosts={hzGhosts}
+                  onGhosts={() => setHzGhosts((x) => !x)}
+                  back={hzBack}
+                  onBack={setHzBack}
+                />
+              </div>
+            </aside>
+          )}
+        </div>
       </div>
+
+      {panel === 'replay' && (
+        <section className="term-panel term-panel-full" aria-label="Replay">
+          <header className="term-panel-top">
+            <b>Replay</b>
+            <span>Three timeframes, one clock, no lookahead</span>
+            <button onClick={() => setPanel('none')} aria-label="Close Replay">&times;</button>
+          </header>
+          <div className="term-panel-body">
+            <Replay />
+          </div>
+        </section>
+      )}
 
       {noteId !== null && (
         <form

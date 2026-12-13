@@ -1,4 +1,7 @@
 import { CHART_TYPES } from './render/styles.js';
+export function panelOf(name) {
+    return name === 'none' || name === 'horizon' || name === 'replay' ? name : null;
+}
 /**
  * The drawing vocabulary an agent may use, mapped onto the shapes this
  * renderer actually has.
@@ -83,8 +86,17 @@ let nextId = -1;
 export function applyToChart(e, s, cmd, opts) {
     const did = [];
     const refused = [];
-    if (cmd.chart_type) {
-        const t = chartTypeOf(cmd.chart_type);
+    // Every field is checked for its type, not just its presence.
+    //
+    // This object is whatever came back over the wire from the model, and a
+    // model that returns `{"symbol": {}}` instead of a string should get a
+    // refusal, not take the chart down with a TypeError on the next line.
+    // Found by fuzzing this function with junk in every field.
+    const str = (v) => (typeof v === 'string' && v ? v : null);
+    const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const ct = str(cmd.chart_type);
+    if (ct) {
+        const t = chartTypeOf(ct);
         if (t) {
             if (t !== e.chartType) {
                 // Through React, not straight at the engine: the toolbar reads the
@@ -96,32 +108,88 @@ export function applyToChart(e, s, cmd, opts) {
             }
         }
         else {
-            refused.push(cmd.chart_type);
+            refused.push(ct);
         }
+    }
+    else if (cmd.chart_type != null) {
+        refused.push('chart_type');
     }
     // Symbol and interval go through React, because the socket subscription
     // and the panels hang off them. Re-setting the current one would restart
     // the feed and throw away the view, so it is a no-op when unchanged.
-    const sym = cmd.symbol ? cmd.symbol.replace('/', '-') : null;
+    const symRaw = str(cmd.symbol);
+    const sym = symRaw ? symRaw.replace('/', '-') : null;
     if (sym && sym !== opts.symbol) {
         opts.setSymbol(sym);
         did.push(sym);
     }
-    if (cmd.interval && cmd.interval !== opts.interval) {
-        opts.setInterval(cmd.interval);
-        did.push(cmd.interval);
+    if (!sym && cmd.symbol != null)
+        refused.push('symbol');
+    const iv = str(cmd.interval);
+    if (iv && iv !== opts.interval) {
+        opts.setInterval(iv);
+        did.push(iv);
     }
-    if (cmd.indicators || cmd.add || cmd.remove) {
-        const set = new Set(cmd.indicators ?? opts.indicators);
-        for (const a of cmd.add ?? [])
+    if (!iv && cmd.interval != null)
+        refused.push('interval');
+    // Same reasoning as above: these arrive as JSON and may be anything.
+    // A non-array here used to throw "true is not iterable" and take the
+    // whole command with it, including the parts that were perfectly valid.
+    const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && !!x) : null);
+    const inds = list(cmd.indicators);
+    const add = list(cmd.add);
+    const rem = list(cmd.remove);
+    for (const [name, raw, parsed] of [
+        ['indicators', cmd.indicators, inds],
+        ['add', cmd.add, add],
+        ['remove', cmd.remove, rem],
+    ]) {
+        if (raw != null && parsed === null)
+            refused.push(name);
+    }
+    if (inds || add || rem) {
+        const set = new Set(inds ?? opts.indicators);
+        for (const a of add ?? [])
             set.add(a);
-        for (const r of cmd.remove ?? [])
+        for (const r of rem ?? [])
             set.delete(r);
         const next = [...set];
         if (next.join() !== opts.indicators.join()) {
             opts.setIndicators(next);
             did.push(`${next.length} indicator${next.length === 1 ? '' : 's'}`);
         }
+    }
+    // Panels. A forecast asked for with no panel named still opens Horizon,
+    // because the cone is drawn there and a cone nobody can see is not an
+    // answer to the question that was asked.
+    const h = cmd.horizon && typeof cmd.horizon === 'object' ? cmd.horizon : null;
+    if (h) {
+        const steps = num(h.steps);
+        if (steps !== null && steps > 0)
+            opts.setHorizonSteps?.(Math.round(steps));
+        const model = str(h.model);
+        if (model)
+            opts.setHorizonModel?.(model);
+    }
+    const panelRaw = str(cmd.panel);
+    const wantPanel = panelRaw
+        ? panelOf(panelRaw)
+        : h && typeof h.on === 'boolean'
+            ? (h.on ? 'horizon' : 'none')
+            : null;
+    if (wantPanel) {
+        if (opts.setPanel) {
+            opts.setPanel(wantPanel);
+            did.push(wantPanel === 'none' ? 'closed the panel' : `opened ${wantPanel}`);
+        }
+        else {
+            // Say so rather than nod. A page with no panels cannot honour this,
+            // and an agent told "done" would report a screen that never changed.
+            refused.push(`panel:${wantPanel}`);
+        }
+    }
+    else if (cmd.panel != null) {
+        refused.push(`panel:${panelRaw ?? 'not a name'}`);
     }
     if (cmd.reset) {
         e.resetView();

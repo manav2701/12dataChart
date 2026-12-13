@@ -10,3 +10,9 @@ web/tsconfig.tsbuildinfo
 
 # scratch API dumps from debugging sessions
 /*.json
+
+# Benchmark binaries: built by bench/run.sh, not checked in.
+bench/*.exe
+bench/hotpath_rs
+bench/hotpath_go
+bench/*.pdb

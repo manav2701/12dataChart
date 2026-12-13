@@ -1,0 +1,9 @@
+# hot path, 2000000 ticks, 2026-12-13T13:13:44Z
+  running: ./hotpath_rs.exe 2000000
+{"lang":"rust","ticks":2000000,"agg_ns":99.5,"binary_ns":12.4,"json_ns":1448.0,"binary_bytes":56,"json_bytes":132,"late":13636,"dropped":6}
+  running: ./hotpath_go.exe 2000000
+{"lang":"go","ticks":2000000,"agg_ns":118.5,"binary_ns":13.5,"json_ns":625.1,"binary_bytes":56,"json_bytes":132,"late":13636,"dropped":6}
+  running: node hotpath.mjs 2000000
+{"lang":"node","ticks":2000000,"agg_ns":946.6,"binary_ns":178.5,"json_ns":909.3,"binary_bytes":56,"json_bytes":132,"late":13636,"dropped":6}
+  running: python -I hotpath.py 2000000
+{"lang": "python", "ticks": 2000000, "agg_ns": 9139.3, "binary_ns": 507.5, "json_ns": 13445.7, "binary_bytes": 56, "json_bytes": 132, "late": 13636, "dropped": 6}

@@ -18,6 +18,14 @@ export interface DrawLike {
     to_price?: number | null;
     text?: string | null;
 }
+export interface HorizonLike {
+    on?: boolean | null;
+    steps?: number | null;
+    model?: string | null;
+}
+/** Which overlay the terminal should have open. */
+export type Panel = 'none' | 'horizon' | 'replay';
+export declare function panelOf(name: string): Panel | null;
 export interface ViewCmdLike {
     symbol?: string | null;
     interval?: string | null;
@@ -28,6 +36,8 @@ export interface ViewCmdLike {
     reset?: boolean | null;
     draw?: DrawLike[] | null;
     chart_type?: string | null;
+    horizon?: HorizonLike | null;
+    panel?: string | null;
 }
 export declare function knownTool(tool: string): boolean;
 export declare function chartTypeOf(name: string): ChartType | null;
@@ -45,4 +55,8 @@ export declare function applyToChart(e: ChartEngine, s: Series, cmd: ViewCmdLike
     setInterval: (v: string) => void;
     setIndicators: (v: string[]) => void;
     setChartType: (v: ChartType) => void;
+    /** Open or put away one of the terminal's overlays. */
+    setPanel?: (p: Panel) => void;
+    setHorizonSteps?: (n: number) => void;
+    setHorizonModel?: (m: string) => void;
 }): DriveResult;
