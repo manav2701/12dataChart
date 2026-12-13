@@ -33,8 +33,13 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Aether — charts for people and agents',
-  description: 'Real-time market charts rendered for humans, readable by agents.',
+  title: 'Horizon — Look Beyond the Line',
+  description:
+    'A new age of exploring financial charts. Real-time market charts '
+    + 'rendered for humans, readable by agents.',
+  // One SVG for the tab as well as the header: the mark is drawn from
+  // shapes, not type, so it survives being scaled to 16 pixels.
+  icons: { icon: [{ url: '/brand/icon.svg', type: 'image/svg+xml' }] },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

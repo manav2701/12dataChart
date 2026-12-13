@@ -37,16 +37,16 @@ export default function Landing() {
       <header className="lp-bar">
         <a className="shell-mark" href="/">
           <span className="shell-mark-dot" />
-          Aether
+          Horizon
         </a>
         <nav className="shell-nav">
           <a href="#terminal">Terminal</a>
-          <a href="#horizon">Horizon</a>
+          <a href="#forecast">Forecast</a>
           <a href="#agents">Agents</a>
           <a href="#voice">Voice</a>
         </nav>
         <div className="shell-right">
-          <a className="btn btn-ghost" href="/horizon/">Horizon view</a>
+          <a className="btn btn-ghost" href="/forecast/">Forecast view</a>
           <a className="btn btn-solid" href="/terminal/">Open terminal</a>
         </div>
       </header>
@@ -54,20 +54,20 @@ export default function Landing() {
       {/* ---------------- hero ---------------- */}
       <section className="hero">
         <div className="hero-glow" aria-hidden="true" />
-        <p className="kicker">Real-time market charts</p>
+        <p className="kicker">Look Beyond the Line &middot; a new age of exploring financial charts</p>
         <h1>
           A chart a trader can read<br />
           <span className="h1-rose">and an agent can query.</span>
         </h1>
         <p className="lede">
-          Aether is one engine serving two readers. People get a terminal that pans a
+          Horizon is one engine serving two readers. People get a terminal that pans a
           hundred thousand bars without dropping a frame. Agents get the same chart as
           JSON, over MCP, with the forecast and its score attached &mdash; not a screenshot
           to squint at.
         </p>
         <div className="hero-cta">
           <a className="btn btn-solid btn-lg" href="/terminal/">Open the terminal</a>
-          <a className="btn btn-ghost btn-lg" href="#horizon">See what Horizon does</a>
+          <a className="btn btn-ghost btn-lg" href="#forecast">See what the forecast does</a>
         </div>
 
         <div className="ticker" role="status" aria-live="off">
@@ -116,7 +116,7 @@ export default function Landing() {
           <p className="lede">
             Twenty-five chart types, seventy-six drawing tools, a depth ladder, a tape,
             bar replay and alerts you can hang off a trendline. Built on TradeCanvas
-            (MIT) so the drawing surface is proven, and fed entirely by Aether&rsquo;s own
+            (MIT) so the drawing surface is proven, and fed entirely by Horizon&rsquo;s own
             engine so there is still exactly one source of a bar.
           </p>
         </div>
@@ -141,7 +141,7 @@ export default function Landing() {
       </section>
 
       {/* ---------------- horizon ---------------- */}
-      <section className="band band-alt" id="horizon">
+      <section className="band band-alt" id="forecast">
         <div className="band-head">
           <p className="kicker">Horizon</p>
           <h2>A forecast shaped like an opinion, not a promise.</h2>
@@ -183,7 +183,7 @@ export default function Landing() {
             <div><b>CRPS</b><span>scored, not eyeballed</span></div>
           </div>
         </div>
-        <a className="btn btn-ghost btn-lg" href="/horizon/">Open the Horizon view</a>
+        <a className="btn btn-ghost btn-lg" href="/forecast/">Open the Forecast view</a>
       </section>
 
       {/* ---------------- agents ---------------- */}
@@ -193,7 +193,7 @@ export default function Landing() {
           <h2>The same chart, without the pixels.</h2>
           <p className="lede">
             An agent asked to look at a chart should not be handed a PNG. Every view in
-            Aether has a structured twin: the bars, the indicators, the levels, the
+            Horizon has a structured twin: the bars, the indicators, the levels, the
             forecast and its calibration, all as JSON an agent can reason over.
           </p>
         </div>
@@ -234,7 +234,7 @@ export default function Landing() {
       </section>
 
       <footer className="lp-foot">
-        <span>Aether &mdash; real-time market charts for people and agents.</span>
+        <span>Horizon &mdash; real-time market charts for people and agents.</span>
         <span className="muted">
           Rust &middot; Tokio &middot; Axum &middot; binary WebSocket &middot; Next.js &middot; TradeCanvas (MIT)
         </span>

@@ -105,7 +105,7 @@ pub async fn stream_events(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
     let names = hub.names.clone();
     let hello = Event::default().event("hello").data(
         serde_json::to_string(&json!({
-            "service": "aether",
+            "service": "horizon",
             "symbols": names.iter().map(|n| to_slug(n)).collect::<Vec<_>>(),
             "events": ["close", "annotation", "view"],
         }))

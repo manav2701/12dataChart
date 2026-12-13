@@ -8,8 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Series } from '../public/aether/series.js';
-import { decode, peek, TF_MS } from '../public/aether/proto.js';
+import { Series } from '../public/horizon/series.js';
+import { decode, peek, TF_MS } from '../public/horizon/proto.js';
 
 function rng(seed = 0xdead_beef_cafe_1234n) {
   let x = seed;

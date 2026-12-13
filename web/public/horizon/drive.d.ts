@@ -1,5 +1,5 @@
 /**
- * Applying an agent's view command to Aether's own engine.
+ * Applying an agent's view command to Horizon's own engine.
  *
  * This replaces the adapter that used to translate the same commands for a
  * third-party widget. It is shorter for one reason: there is no longer a

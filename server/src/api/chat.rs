@@ -409,7 +409,7 @@ pub(crate) fn flatten(v: &Value) -> String {
 fn system_prompt(hub: &Hub, sym: &str, tf: Tf, spot: f64) -> String {
     let symbols = hub.names.join(", ");
     format!(
-        "You are the assistant inside Aether, a live market charting app. You are talking to \
+        "You are the assistant inside Horizon, a live market charting app. You are talking to \
 someone looking at a chart right now.
 
 On screen: {sym} at {spot}, {interval} candles. Symbols available: {symbols}.

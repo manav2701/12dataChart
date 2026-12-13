@@ -355,7 +355,7 @@ async fn deliver(hub: &Hub, cfg: &Config, client: &reqwest::Client, f: &Fired) -
                 let body = json!({
                     "from": cfg.email_from,
                     "to": [to],
-                    "subject": format!("Aether — {}", f.name),
+                    "subject": format!("Horizon — {}", f.name),
                     "text": format!("{}\n\n— {} on {}\n", f.message, f.name, f.symbol),
                 });
                 match client

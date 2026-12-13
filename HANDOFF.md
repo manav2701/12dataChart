@@ -1,4 +1,4 @@
-# Aether — handoff
+# Horizon — handoff
 
 Written 13 Dec 2026, ~00:15 Dubai, for whoever continues this.
 
@@ -53,25 +53,25 @@ Everything builds in **WSL Ubuntu**.
 
 ```bash
 # build (release; ~45s cold, ~3s incremental)
-wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/c/Users/manav/Desktop/randopm/charts/server && CARGO_TARGET_DIR=/home/manav/aether-target cargo build --release'
+wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/c/Users/manav/Desktop/randopm/charts/server && CARGO_TARGET_DIR=/home/manav/horizon-target cargo build --release'
 
 # test (67 passing)
-wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/c/Users/manav/Desktop/randopm/charts/server && CARGO_TARGET_DIR=/home/manav/aether-target cargo test'
+wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/c/Users/manav/Desktop/randopm/charts/server && CARGO_TARGET_DIR=/home/manav/horizon-target cargo test'
 
 # frontend (static export into web/out, which the Rust binary serves)
 cd web && npm run build
 
 # run
-wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/c/Users/manav/Desktop/randopm/charts/server && exec env STATIC_DIR=/mnt/c/Users/manav/Desktop/randopm/charts/web/out PORT=8080 RUST_LOG=aether=info SYNTH_HISTORY=120000 /home/manav/aether-target/release/aether'
+wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/c/Users/manav/Desktop/randopm/charts/server && exec env STATIC_DIR=/mnt/c/Users/manav/Desktop/randopm/charts/web/out PORT=8080 RUST_LOG=horizon=info SYNTH_HISTORY=120000 /home/manav/horizon-target/release/horizon'
 ```
 
 ### Four traps that have each cost real time
 
-- **`cargo test` does not rebuild `release/aether`.** It builds the *test*
+- **`cargo test` does not rebuild `release/horizon`.** It builds the *test*
   binary. After editing, run `cargo build --release` and check the mtime
   against `date` before restarting. This has caused three separate
   "my fix did nothing" dead ends.
-- **`pkill -f "aether-target/.*/aether"` kills its own shell**, because the
+- **`pkill -f "horizon-target/.*/horizon"` kills its own shell**, because the
   bash command line contains the pattern. Never put it in the same command
   as the thing you want to run.
 - **The browser caches `index.html` hard.** After a frontend rebuild,
@@ -315,7 +315,7 @@ These look like they could be simplified. They cannot.
 ## What changed
 
 **The chart is now two charts.** `/terminal` mounts TradeCanvas (MIT) on
-Aether's own feed; `/horizon` is still Aether's own renderer with the
+Horizon's own feed; `/horizon` is still Horizon's own renderer with the
 forecast cone and the hindcast. Both read the same Rust engine. Nothing was
 thrown away.
 
@@ -327,10 +327,10 @@ and paper trading. `FEATURES.md` lists them by name.
 
 | file | what it is |
 |---|---|
-| `web/lib/feed/aether.ts` | the DataFeed. `getBars` over REST, `subscribeBars` over the binary socket |
+| `web/lib/feed/horizon.ts` | the DataFeed. `getBars` over REST, `subscribeBars` over the binary socket |
 | `web/lib/bridge.ts` | ViewCmd → TradeCanvas. The only place `1min`→`1m` and `bb20_2`→`bb,{period,stdDev}` happen |
 | `web/lib/gambit.ts` | the palette. One hue, plus three candle schemes |
-| `web/components/Terminal.tsx` | the widget. `onReady` publishes `window.__aether` |
+| `web/components/Terminal.tsx` | the widget. `onReady` replaces the old `window` global |
 | `web/components/Avatar.tsx` | the cat, with seven states |
 | `web/components/Assistant.tsx` | mic + chat dock, drives the chart through the bridge |
 
@@ -345,7 +345,7 @@ stutters every time it pages. There is a test for exactly that.
    while swearing the build worked. Fixed with `trailingSlash: true`.
 
 2. **The stale binary bites again.** `cargo test` does not rebuild
-   `release/aether`. Paging looked broken for ten minutes because the
+   `release/horizon`. Paging looked broken for ten minutes because the
    running server predated the change. `cargo build --release`, then
    restart, every time.
 
@@ -354,8 +354,8 @@ stutters every time it pages. There is a test for exactly that.
    parameter it emits `15min`, `ETH/USD`, `bb20_2` — our exact grammar.
    This applies to the Gemini Live tools too.
 
-4. **`fly apps create aether` fails: the name is taken globally.** The app
-   is `aether-charts`, and `fly.toml` says so.
+4. **`fly apps create horizon` fails: the name is taken globally.** The app
+   is `horizon-charts`, and `fly.toml` says so.
 
 ## Gemini Live, proven on the real key
 

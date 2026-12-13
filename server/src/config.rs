@@ -85,7 +85,7 @@ impl Config {
             gemini_voice: env("GEMINI_VOICE").unwrap_or_else(|| "Puck".into()),
             resend_key: env("RESEND_API_KEY"),
             email_from: env("EMAIL_FROM")
-                .unwrap_or_else(|| "Aether <onboarding@resend.dev>".into()),
+                .unwrap_or_else(|| "Horizon <onboarding@resend.dev>".into()),
             synth_history_bars: env("SYNTH_HISTORY")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(120_000),

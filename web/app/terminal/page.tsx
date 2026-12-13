@@ -13,11 +13,11 @@ export default function TerminalPage() {
       <header className="shell-bar">
         <a className="shell-mark" href="/">
           <span className="shell-mark-dot" />
-          Aether
+          Horizon
         </a>
         <nav className="shell-nav">
           <a href="/terminal/" className="on">Terminal</a>
-          <a href="/horizon/">Horizon</a>
+          <a href="/forecast/">Forecast</a>
           <a href="/replay/">Replay</a>
           <a href="/automations/">Automations</a>
           <a href="/agents/">Agents</a>

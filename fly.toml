@@ -1,4 +1,4 @@
-app = "aether-charts"
+app = "horizon-charts"
 # Mumbai (bom) was deprecated by Fly on 13 Dec and refuses new machines.
 # Frankfurt is the nearest live region to Dubai, where this is demoed.
 primary_region = "fra"

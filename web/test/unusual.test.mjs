@@ -1,7 +1,7 @@
 /**
  * Run with: npm test
  *
- * These run against the EMITTED library in public/aether, not against
+ * These run against the EMITTED library in public/horizon, not against
  * the TypeScript. That is deliberate: the emitted modules are what the
  * no-framework page loads, so testing them is testing what ships.
  *
@@ -12,7 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Series } from '../public/aether/series.js';
+import { Series } from '../public/horizon/series.js';
 import {
   comparisonSet,
   percentileOf,
@@ -21,7 +21,7 @@ import {
   describe,
   unusualBars,
   MIN_SAMPLES,
-} from '../public/aether/unusual.js';
+} from '../public/horizon/unusual.js';
 
 const MIN = 60_000;
 const DAY = 86_400_000;

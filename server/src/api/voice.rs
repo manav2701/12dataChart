@@ -39,7 +39,7 @@ google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 /// What the model is for. Short on purpose: every extra paragraph is a
 /// chance for it to narrate instead of act.
 const SYSTEM: &str = "\
-You are Aether, the voice of a live market terminal. You are speaking out loud \
+You are Horizon, the voice of a live market terminal. You are speaking out loud \
 to someone who is looking at the chart while you talk.
 
 THE FIRST RULE, ABOVE EVERYTHING BELOW.

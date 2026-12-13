@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Series } from '../public/aether/series.js';
+import { Series } from '../public/horizon/series.js';
 
 const MIN = 60_000;
 const T0 = 1_797_120_000_000;

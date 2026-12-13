@@ -1,4 +1,4 @@
-# What Aether can do
+# What Horizon can do
 
 Counted, not estimated: every number below was read out of the running
 build, either from the engine's own catalogue or from the chart's API at
@@ -11,11 +11,11 @@ runtime. Where a reference project has something we do not, it says so.
 | Chart types | **25** | TradeCanvas `ChartType` union |
 | Indicators | **143** | `chart.getAvailableIndicators()` on the live page |
 | Drawing tools | **76** | `BuiltInDrawingToolType` union |
-| Aether's own analysis | **9** | the Rust engine |
+| Horizon's own analysis | **9** | the Rust engine |
 | **Total** | **253** | |
 
-Aether wrote the engine, the forecast and the agent surface. The drawing
-surface is TradeCanvas (MIT), fed entirely by Aether's own bars. That was a
+Horizon wrote the engine, the forecast and the agent surface. The drawing
+surface is TradeCanvas (MIT), fed entirely by Horizon's own bars. That was a
 deliberate trade: seventy-six drawing tools hand-rolled in a hackathon would
 have been worse versions of tools that already exist, and would have cost
 the forecast work that nothing else has.
@@ -110,7 +110,7 @@ URL · typed intervals · custom intervals · colour scheme switching ·
 keyboard shortcuts · PNG and PDF export · thirty languages · touch and
 phone layout
 
-## 5. What is Aether's own (9)
+## 5. What is Horizon's own (9)
 
 These do not exist in any of the reference projects.
 

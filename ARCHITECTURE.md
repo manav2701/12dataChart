@@ -1,4 +1,4 @@
-# Aether — build plan
+# Horizon — build plan
 
 Twelve Data hackathon. Solo, online, demo from production.
 
@@ -41,7 +41,7 @@ A 4th connection silently closes an older one. So:
 
 ## 1. Product: what you're actually building
 
-**Aether** — one chart, two first-class consumers.
+**Horizon** — one chart, two first-class consumers.
 
 Scope locked to four things, in this order. If you're behind, you cut from the bottom.
 
@@ -479,16 +479,16 @@ COPY web/ .
 RUN npm run build          # output: 'export' -> /w/out
 
 FROM alpine
-COPY --from=srv /b/target/release/aether /aether
+COPY --from=srv /b/target/release/horizon /horizon
 COPY --from=web /w/out /static
 ENV STATIC_DIR=/static
 EXPOSE 8080
-CMD ["/aether"]
+CMD ["/horizon"]
 ```
 
 ```toml
 # fly.toml
-app = "aether"
+app = "horizon"
 primary_region = "sin"
 
 [http_service]
@@ -528,7 +528,7 @@ Toolchain and a live URL. Nothing clever.
 - Dockerfile from §9, `fly launch --no-deploy`, region `sin`, then `fly deploy`.
 - Axum serving `ServeDir` on `/` and `{"ok":true}` on `/health`.
 
-**Done when:** your phone, on mobile data, loads `https://aether.fly.dev` and sees your black page.
+**Done when:** your phone, on mobile data, loads `https://horizon.fly.dev` and sees your black page.
 **Trap:** the alpine/musl Rust build is slower than you expect. Kick off the first `fly deploy` and write the Next scaffold while it runs.
 
 ---
@@ -545,7 +545,7 @@ The part everything else sits on. No UI yet.
 - `engine/aggregator.rs` — 7 timeframes, `day_volume` delta, flat bars for empty periods.
 - `GET /v1/chart/{sym}` returning real JSON candles.
 
-**Done when:** `curl https://aether.fly.dev/v1/chart/BTC-USD?interval=1min` returns candles that match a real BTC chart, and the 1-minute bar visibly advances when you re-curl 60s later.
+**Done when:** `curl https://horizon.fly.dev/v1/chart/BTC-USD?interval=1min` returns candles that match a real BTC chart, and the 1-minute bar visibly advances when you re-curl 60s later.
 **Trap:** symbol strings. `BTC/USD` in the URL path needs encoding — standardise on `BTC-USD` externally and map internally.
 
 ---

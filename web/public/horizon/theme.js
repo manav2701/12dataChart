@@ -10,7 +10,7 @@
  * one `getComputedStyle` per theme change, which happens when a person
  * clicks a button; the gain is that the two halves cannot disagree.
  */
-const KEY = 'aether.theme';
+const KEY = 'horizon.theme';
 function v(cs, name) {
     return cs.getPropertyValue(name).trim();
 }
@@ -52,7 +52,7 @@ export function setTheme(name) {
     }
     catch { /* private mode */ }
     const p = readPalette();
-    window.dispatchEvent(new CustomEvent('aether:theme', { detail: p }));
+    window.dispatchEvent(new CustomEvent('horizon:theme', { detail: p }));
     return p;
 }
 /** Restore the stored choice before first paint. Defaults to dark. */
@@ -78,11 +78,11 @@ export function applyScheme(up, down) {
     el.style.setProperty('--up', up);
     el.style.setProperty('--down', down);
     const pal = readPalette();
-    window.dispatchEvent(new CustomEvent('aether:theme', { detail: pal }));
+    window.dispatchEvent(new CustomEvent('horizon:theme', { detail: pal }));
     return pal;
 }
 export function onTheme(cb) {
     const h = (e) => cb(e.detail);
-    window.addEventListener('aether:theme', h);
-    return () => window.removeEventListener('aether:theme', h);
+    window.addEventListener('horizon:theme', h);
+    return () => window.removeEventListener('horizon:theme', h);
 }

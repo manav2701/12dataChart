@@ -1,4 +1,4 @@
-# Aether
+# Horizon
 
 A charting engine written from scratch, and a Rust server that feeds it.
 
@@ -34,9 +34,9 @@ Five calls, which is the whole integration. Taken verbatim from
 `public/plain/index.html`:
 
 ```js
-import { Series }      from '/aether/series.js';
-import { ChartEngine } from '/aether/render/engine.js';
-import { Feed }        from '/aether/transport.js';
+import { Series }      from '/horizon/series.js';
+import { ChartEngine } from '/horizon/render/engine.js';
+import { Feed }        from '/horizon/transport.js';
 
 const series = new Series(200_000);                  // ring, preallocated
 const chart  = new ChartEngine(host, series, 60_000); // host element, bar ms
@@ -175,7 +175,7 @@ billion by the time it reaches the screen.
 
 The raw series is reachable only by code that imports the module that
 holds it. There is no global handle, nothing on `window`, nothing stashed
-in a DOM attribute. An earlier build published `window.__aether` for
+in a DOM attribute. An earlier build published a `window` global for
 console debugging; it exposed the engine, the socket and all 200,000
 bars to anything running on the page, and it is gone.
 

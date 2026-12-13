@@ -8,8 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyToChart, panelOf } from '../public/aether/drive.js';
-import { Series } from '../public/aether/series.js';
+import { applyToChart, panelOf } from '../public/horizon/drive.js';
+import { Series } from '../public/horizon/series.js';
 
 /** A short series, so the range resolution in applyToChart has bars. */
 function stubSeries() {

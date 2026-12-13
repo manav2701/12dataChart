@@ -1,5 +1,5 @@
 services:
-  aether:
+  horizon:
     build: .
     ports:
       - "8080:8080"
@@ -8,5 +8,5 @@ services:
       SYMBOLS: "${SYMBOLS:-BTC/USD,ETH/USD,SOL/USD,XRP/USD}"
       FEED: "${FEED:-auto}"
       SYNTH_HISTORY: "${SYNTH_HISTORY:-120000}"
-      RUST_LOG: "aether=info"
+      RUST_LOG: "horizon=info"
     restart: unless-stopped

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The terminal, on Aether's own renderer.
+ * The terminal, on Horizon's own renderer.
  *
  * It used to mount a third-party charting widget on our feed. That was a
  * defensible trade when the goal was breadth -- seventy-six drawing tools
@@ -41,7 +41,7 @@ const PRESET_INDICATORS = ['ema20', 'ema50', 'sma200', 'rsi14', 'bb20', 'vwap', 
 
 // Drawings are kept per symbol and survive a reload. Storage can be
 // unavailable (private windows), in which case they last as long as the page.
-const drawKey = (symbol: string) => `aether.drawings.${symbol}`;
+const drawKey = (symbol: string) => `horizon.drawings.${symbol}`;
 
 function loadDrawings(symbol: string): Drawing[] {
   try {

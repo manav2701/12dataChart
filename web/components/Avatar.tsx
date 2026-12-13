@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The Aether avatar.
+ * The Horizon avatar.
  *
  * Head and ears are the supplied artwork, unchanged. The face is NOT: the
  * original eyes and mouth were baked into the export as fixed paths, and a
@@ -145,7 +145,7 @@ export default function Avatar({
       viewBox="0 0 420 420"
       xmlns="http://www.w3.org/2000/svg"
       role="img"
-      aria-label={`Aether assistant, ${emotion}`}
+      aria-label={`Horizon assistant, ${emotion}`}
     >
       <defs>
         <filter id="av-shadow" x="-60%" y="-60%" width="220%" height="220%">

@@ -157,10 +157,10 @@ export default function SelfTest() {
   return (
     <main className="shell">
       <header className="shell-bar">
-        <a className="shell-mark" href="/"><span className="shell-mark-dot" />Aether</a>
+        <a className="shell-mark" href="/"><span className="shell-mark-dot" />Horizon</a>
         <nav className="shell-nav">
           <a href="/terminal/">Terminal</a>
-          <a href="/horizon/">Horizon</a>
+          <a href="/forecast/">Forecast</a>
           <a href="/selftest/" className="on">Teardown</a>
         </nav>
       </header>

@@ -87,7 +87,7 @@ pub async fn handler(State(hub): State<Arc<Hub>>, body: String) -> impl IntoResp
             json!({
                 "protocolVersion": PROTOCOL,
                 "capabilities": { "tools": { "listChanged": false } },
-                "serverInfo": { "name": "aether", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "horizon", "version": env!("CARGO_PKG_VERSION") },
                 "instructions": "Real-time market charts. Call get_state first: it returns \
 trend, volatility, momentum, regime, support and resistance, and a one-sentence narrative \
 you can quote. Use get_chart when you need the raw candles or an indicator series. Use \

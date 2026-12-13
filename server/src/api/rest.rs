@@ -146,7 +146,7 @@ fn resolve(hub: &Hub, slug: &str) -> Result<(u16, String), axum::response::Respo
 pub async fn health(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
     Json(json!({
         "ok": true,
-        "service": "aether",
+        "service": "horizon",
         "version": env!("CARGO_PKG_VERSION"),
         "symbols": hub.names.len(),
         "now": crate::engine::store::now_ms(),
@@ -333,7 +333,7 @@ pub async fn delete_annotation(
 pub async fn llms_txt(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
     let syms = hub.names.iter().map(|n| to_slug(n)).collect::<Vec<_>>().join(", ");
     let body = format!(
-        "# Aether
+        "# Horizon
 
 Real-time market charts for people and agents. The same bars that are drawn
 on screen are the bars served here, so anything you report from this API is
@@ -408,7 +408,7 @@ pub async fn openapi(State(hub): State<Arc<Hub>>) -> impl IntoResponse {
     Json(json!({
       "openapi": "3.1.0",
       "info": {
-        "title": "Aether",
+        "title": "Horizon",
         "version": env!("CARGO_PKG_VERSION"),
         "description": "Real-time market charts for people and agents. The chart and the API read the same bars.",
       },

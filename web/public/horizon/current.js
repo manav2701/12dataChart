@@ -2,7 +2,7 @@
  * Which symbol the screen is on.
  *
  * The assistant needs this to address a command, and used to read it off
- * `window.__aether`, a handle the chart published for anyone on the page
+ * a `window` global the chart published for anyone on the page
  * to find. That was convenient and wrong: the brief asks that raw series
  * and chart internals stay out of globals and DOM nodes, and a debug
  * handle hanging off `window` is the exact thing it is asking about. A

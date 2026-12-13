@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Horizon">
+  <!-- The price line climbs on the left and then runs dead straight: that
+       straight run is the horizon. Peering over it is the product's own
+       agent, drawn down to the few shapes that survive at 16px - two ears,
+       a head, two eyes. The ears are what stop the silhouette reading as a
+       plain blob on a tail, and the head is cut off by the line, so the
+       agent is literally looking from beyond it. -->
+  <defs>
+    <clipPath id="hz-sky">
+      <path d="M1.5 25 L5 25 L8.5 20.5 L12 22.5 L15.5 18.5 L30.5 18.5 L34 18.5 L34 -2 L-2 -2 L-2 25 Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#hz-sky)">
+    <path d="M17.6 11.2 L18.5 6.2 L22.1 9.4 Z" fill="#d9afc9"/>
+    <path d="M26.4 11.2 L25.5 6.2 L21.9 9.4 Z" fill="#d9afc9"/>
+    <circle cx="22" cy="14.4" r="5.3" fill="#c087aa"/>
+    <circle cx="20.1" cy="13.9" r="0.95" fill="#2a1d25"/>
+    <circle cx="23.9" cy="13.9" r="0.95" fill="#2a1d25"/>
+  </g>
+  <path d="M1.5 25 L5 25 L8.5 20.5 L12 22.5 L15.5 18.5 L30.5 18.5"
+        fill="none" stroke="#fbfcff" stroke-width="2.6"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

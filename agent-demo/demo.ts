@@ -6,10 +6,10 @@
  * human can see; nothing here is computed locally.
  *
  *   npx tsx agent-demo/demo.ts
- *   AETHER=https://aether.fly.dev npx tsx agent-demo/demo.ts
+ *   HORIZON=https://horizon.fly.dev npx tsx agent-demo/demo.ts
  */
 
-const BASE = (process.env.AETHER ?? 'http://localhost:8080').replace(/\/$/, '');
+const BASE = (process.env.HORIZON ?? 'http://localhost:8080').replace(/\/$/, '');
 const SYMBOL = process.env.SYMBOL ?? 'BTC-USD';
 
 const get = (p: string) => fetch(BASE + p).then((r) => {

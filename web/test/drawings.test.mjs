@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Series } from '../public/aether/series.js';
+import { Series } from '../public/horizon/series.js';
 import {
   DRAW_KINDS, DRAW_LABEL, pointsNeeded, tToIdx, idxToT, segments, distTo,
-} from '../public/aether/drawings.js';
+} from '../public/horizon/drawings.js';
 
 const MIN = 60_000;
 

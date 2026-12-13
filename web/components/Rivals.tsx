@@ -136,7 +136,7 @@ export default function Rivals() {
 
     // --- ours, in both groups ------------------------------------
     for (const kind of ['candles', 'line'] as Kind[]) {
-      setDoing(`Aether (${kind})`);
+      setDoing(`Horizon (${kind})`);
       await sleep(120);
       const box = fresh(host.current);
       try {
@@ -157,8 +157,8 @@ export default function Rivals() {
           eng.showRange(bars.t[i0], bars.t[Math.min(BARS - 1, i0 + VIEW)]);
         });
         push({
-          id: `aether-${kind}`,
-          label: 'Aether (ours)',
+          id: `horizon-${kind}`,
+          label: 'Horizon (ours)',
           kind,
           note: 'Parallel typed arrays, canvas 2D, per-pixel-column aggregation.',
           libMs: 0,
@@ -170,7 +170,7 @@ export default function Rivals() {
         eng.destroy();
       } catch (e) {
         push({
-          id: `aether-${kind}`, label: 'Aether (ours)', kind,
+          id: `horizon-${kind}`, label: 'Horizon (ours)', kind,
           note: 'Parallel typed arrays, canvas 2D.',
           libMs: 0, buildMs: null, panFps: null, worstMs: null, heapMb: null,
           failed: String((e as Error).message ?? e),
@@ -289,7 +289,7 @@ export default function Rivals() {
               </thead>
               <tbody>
                 {mine.map((r) => (
-                  <tr key={r.id} className={r.id.startsWith('aether') ? 'ours' : ''}>
+                  <tr key={r.id} className={r.id.startsWith('horizon') ? 'ours' : ''}>
                     <td>
                       <b>{r.label}</b>
                       <em>{r.note}</em>

@@ -5,7 +5,7 @@ import { apiBase } from '../../lib/transport';
 
 const SNIPPETS: [string, string, string][] = [
   ['Claude Code', 'Point an MCP client at the running server and it can drive the chart.',
-   'claude mcp add aether --transport http \\\n  http://localhost:8080/mcp'],
+   'claude mcp add horizon --transport http \\\n  http://localhost:8080/mcp'],
   ['Bars as JSON', 'The same candles the terminal is drawing, nothing rendered.',
    "curl 's/v1/chart/BTC-USD?interval=1min&limit=3'"],
   ['The forecast', 'Quantile bands, the density grid and the model that made them.',
@@ -29,10 +29,10 @@ export default function AgentsPage() {
   return (
     <div className="lp">
       <header className="lp-bar">
-        <a className="shell-mark" href="/"><span className="shell-mark-dot" />Aether</a>
+        <a className="shell-mark" href="/"><span className="shell-mark-dot" />Horizon</a>
         <nav className="shell-nav">
           <a href="/terminal/">Terminal</a>
-          <a href="/horizon/">Horizon</a>
+          <a href="/forecast/">Forecast</a>
           <a href="/replay/">Replay</a>
           <a href="/automations/">Automations</a>
           <a href="/agents/" className="on">Agents</a>
@@ -48,7 +48,7 @@ export default function AgentsPage() {
         <h1>Hand a model <span className="h1-rose">the chart, not a picture of it.</span></h1>
         <p className="lede">
           A screenshot asks a model to do optical character recognition on a candle.
-          Every view in Aether has a structured twin instead: the bars, the indicators,
+          Every view in Horizon has a structured twin instead: the bars, the indicators,
           the levels, the forecast and how well that forecast has been scoring.
         </p>
       </section>
@@ -79,7 +79,7 @@ export default function AgentsPage() {
       </section>
 
       <footer className="lp-foot">
-        <span>Aether &mdash; real-time market charts for people and agents.</span>
+        <span>Horizon &mdash; real-time market charts for people and agents.</span>
         <span className="muted">MCP &middot; OpenAPI &middot; SSE &middot; llms.txt</span>
       </footer>
     </div>

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Series } from '../public/aether/series.js';
-import { Roller, partialBar } from '../public/aether/replay.js';
+import { Series } from '../public/horizon/series.js';
+import { Roller, partialBar } from '../public/horizon/replay.js';
 
 const MIN = 60_000;
 const Q = 15 * MIN;

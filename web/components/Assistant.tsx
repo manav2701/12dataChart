@@ -25,7 +25,7 @@ import {
 import { LiveVoice, liveSupported } from '../lib/voice/live';
 
 interface Line {
-  who: 'you' | 'aether';
+  who: 'you' | 'horizon';
   text: string;
   /** A streaming live-voice transcript, which later fragments append to. */
   live?: boolean;
@@ -164,10 +164,10 @@ export default function Assistant() {
         .replace(/^Add /, 'Added the ')
         .replace(/^Draw /, 'Drew ')
         .replace(/^Open /, 'Opened ');
-      setLines((l) => [...l, { who: 'aether', text: `${past}.` }]);
+      setLines((l) => [...l, { who: 'horizon', text: `${past}.` }]);
       mood('happy');
     } catch {
-      setLines((l) => [...l, { who: 'aether', text: 'That did not go through.' }]);
+      setLines((l) => [...l, { who: 'horizon', text: 'That did not go through.' }]);
       mood('confused');
     }
   }, [mood]);
@@ -215,7 +215,7 @@ export default function Assistant() {
       const changed: string | null =
         (j.commands ?? []).length > 0 ? 'the chart' : null;
 
-      setLines((l) => [...l, { who: 'aether', text: reply }]);
+      setLines((l) => [...l, { who: 'horizon', text: reply }]);
 
       if (j.offer) {
         pending.current = j.offer as Offer;
@@ -234,7 +234,7 @@ export default function Assistant() {
         mood(changed ? 'happy' : 'confused');
       }
     } catch {
-      setLines((l) => [...l, { who: 'aether', text: 'The engine did not answer. Is the server up?' }]);
+      setLines((l) => [...l, { who: 'horizon', text: 'The engine did not answer. Is the server up?' }]);
       mood('confused');
     }
   }, [mood, speakBack, accept]);
@@ -249,7 +249,7 @@ export default function Assistant() {
       return;
     }
     if (!liveSupported()) {
-      setLines((l) => [...l, { who: 'aether', text: 'This browser cannot capture audio. Chrome or Edge can.' }]);
+      setLines((l) => [...l, { who: 'horizon', text: 'This browser cannot capture audio. Chrome or Edge can.' }]);
       mood('confused');
       return;
     }
@@ -269,10 +269,10 @@ export default function Assistant() {
         // rather than filling the log with syllables.
         setLines((l) => {
           const last = l[l.length - 1];
-          if (last && last.who === 'aether' && last.live) {
+          if (last && last.who === 'horizon' && last.live) {
             return [...l.slice(0, -1), { ...last, text: last.text + t }];
           }
-          return [...l, { who: 'aether', text: t, live: true }];
+          return [...l, { who: 'horizon', text: t, live: true }];
         });
       },
       onTool: (_name, _args, ok) => {
@@ -283,7 +283,7 @@ export default function Assistant() {
       onLevel: (x) => setLevel(Math.min(1, x * 2.2)),
       onSpeaking: (on) => setEmotion(on ? 'speaking' : 'listening'),
       onError: (m) => {
-        setLines((l) => [...l, { who: 'aether', text: m }]);
+        setLines((l) => [...l, { who: 'horizon', text: m }]);
         mood('confused');
         setLive(false);
         setLiveState('off');
@@ -299,7 +299,7 @@ export default function Assistant() {
       const why = e instanceof Error && /denied|not allowed|Permission/i.test(e.message)
         ? 'The microphone is blocked. Allow it in the padlock menu next to the address bar.'
         : 'Could not start live voice. The microphone button still works.';
-      setLines((l) => [...l, { who: 'aether', text: why }]);
+      setLines((l) => [...l, { who: 'horizon', text: why }]);
       mood('confused');
     }
   }, [mood]);
@@ -317,7 +317,7 @@ export default function Assistant() {
     if (!voice.current && liveSupported()) { void toggleLive(); return; }
     const r = recogniser();
     if (!r) {
-      setLines((l) => [...l, { who: 'aether', text: 'This browser has no speech recognition. Chrome or Edge do.' }]);
+      setLines((l) => [...l, { who: 'horizon', text: 'This browser has no speech recognition. Chrome or Edge do.' }]);
       mood('confused');
       return;
     }
@@ -356,7 +356,7 @@ export default function Assistant() {
       halted.current = true;
       const say = STT_ERROR[code] ?? `Speech recognition stopped (${code || 'unknown error'}). You can still type.`;
       // Brave reports `network` even online. Point at the thing that works.
-      setLines((l) => [...l, { who: 'aether', text: say }]);
+      setLines((l) => [...l, { who: 'horizon', text: say }]);
       mood('confused');
     };
 
@@ -377,7 +377,7 @@ export default function Assistant() {
     try {
       r.start();
     } catch {
-      setLines((l) => [...l, { who: 'aether', text: 'The microphone is already in use by something else.' }]);
+      setLines((l) => [...l, { who: 'horizon', text: 'The microphone is already in use by something else.' }]);
       mood('confused');
       return;
     }
@@ -394,7 +394,7 @@ export default function Assistant() {
   }
 
   return (
-    <aside className="as" aria-label="Aether assistant">
+    <aside className="as" aria-label="Horizon assistant">
       <header className="as-top">
         <button className="as-close" onClick={() => setOpen(false)} aria-label="Hide the assistant">
           &times;
@@ -411,12 +411,12 @@ export default function Assistant() {
           onClick={() => void toggleLive()}
           disabled={liveState === 'opening'}
           aria-pressed={live}
-          aria-label={live ? 'End the live voice session' : 'Start talking to Aether'}
+          aria-label={live ? 'End the live voice session' : 'Start talking to Horizon'}
         >
           <Avatar emotion={emotion} size={104} level={level} />
         </button>
         <div className="as-id">
-          <b>Aether</b>
+          <b>Horizon</b>
           <span>{
             emotion === 'listening' ? 'listening\u2026'
             : emotion === 'thinking' ? 'thinking\u2026'
@@ -466,7 +466,7 @@ export default function Assistant() {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Ask for what you want to see"
-          aria-label="Ask Aether"
+          aria-label="Ask Horizon"
         />
         <button type="submit" className="as-go" aria-label="Send">&crarr;</button>
       </form>

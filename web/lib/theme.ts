@@ -23,7 +23,7 @@ export type Palette = {
 
 export type ThemeName = 'dark' | 'light';
 
-const KEY = 'aether.theme';
+const KEY = 'horizon.theme';
 
 function v(cs: CSSStyleDeclaration, name: string): string {
   return cs.getPropertyValue(name).trim();
@@ -66,7 +66,7 @@ export function setTheme(name: ThemeName): Palette {
   document.documentElement.dataset.theme = name;
   try { localStorage.setItem(KEY, name); } catch { /* private mode */ }
   const p = readPalette();
-  window.dispatchEvent(new CustomEvent<Palette>('aether:theme', { detail: p }));
+  window.dispatchEvent(new CustomEvent<Palette>('horizon:theme', { detail: p }));
   return p;
 }
 
@@ -91,12 +91,12 @@ export function applyScheme(up: string, down: string) {
   el.style.setProperty('--up', up);
   el.style.setProperty('--down', down);
   const pal = readPalette();
-  window.dispatchEvent(new CustomEvent<Palette>('aether:theme', { detail: pal }));
+  window.dispatchEvent(new CustomEvent<Palette>('horizon:theme', { detail: pal }));
   return pal;
 }
 
 export function onTheme(cb: (p: Palette) => void): () => void {
   const h = (e: Event) => cb((e as CustomEvent<Palette>).detail);
-  window.addEventListener('aether:theme', h);
-  return () => window.removeEventListener('aether:theme', h);
+  window.addEventListener('horizon:theme', h);
+  return () => window.removeEventListener('horizon:theme', h);
 }

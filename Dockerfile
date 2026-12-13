@@ -19,9 +19,9 @@ RUN npm run build
 # ---- runtime ---------------------------------------------------------------
 FROM alpine
 RUN adduser -D -u 10001 app
-COPY --from=srv /b/target/release/aether /usr/local/bin/aether
+COPY --from=srv /b/target/release/horizon /usr/local/bin/horizon
 COPY --from=web /w/out /static
 ENV STATIC_DIR=/static PORT=8080
 USER app
 EXPOSE 8080
-CMD ["aether"]
+CMD ["horizon"]

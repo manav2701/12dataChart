@@ -84,7 +84,7 @@ export default function Chart() {
     feedRef.current = feed;
     feed.subscribe(symbol, tf);
 
-    // There used to be a `window.__aether` handle here, holding the
+    // There used to be a `window` global here, holding the
     // engine, the socket and the whole series, so we could poke at them
     // from the console. Convenient, and exactly the thing the brief means
     // by keeping raw series out of globals: anything running on this page
@@ -274,7 +274,7 @@ export default function Chart() {
   return (
     <main style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
       <header className="bar">
-        <span className="brand">AETHER</span>
+        <span className="brand">HORIZON</span>
 
         <select
           className="sym"

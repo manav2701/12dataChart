@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aether — the chart, with no framework at all</title>
+<title>Horizon — the chart, with no framework at all</title>
 <!--
   This page is the claim, not a description of it.
 
@@ -13,7 +13,7 @@
   framework, this page could not exist -- which is why it is worth
   having rather than a paragraph in a README saying the core is portable.
 
-  The modules under /aether/ are tsc output with file extensions added.
+  The modules under /horizon/ are tsc output with file extensions added.
   That is the whole toolchain.
 -->
 <style>
@@ -64,7 +64,7 @@
 <body>
 
 <header>
-  <b>Aether</b>
+  <b>Horizon</b>
   <span>one HTML file, no framework, no bundler &mdash; the same engine the terminal runs</span>
 </header>
 
@@ -90,12 +90,12 @@
 </footer>
 
 <script type="module">
-import { Series }      from '/aether/series.js';
-import { ChartEngine } from '/aether/render/engine.js';
-import { Feed }        from '/aether/transport.js';
-import { TF_MS, MSG_SNAPSHOT, MSG_BAR_UPD, MSG_BAR_CLOSE } from '/aether/proto.js';
-import { parseSpec }   from '/aether/indicators.js';
-import { CHART_TYPES, CHART_TYPE_LABEL } from '/aether/render/styles.js';
+import { Series }      from '/horizon/series.js';
+import { ChartEngine } from '/horizon/render/engine.js';
+import { Feed }        from '/horizon/transport.js';
+import { TF_MS, MSG_SNAPSHOT, MSG_BAR_UPD, MSG_BAR_CLOSE } from '/horizon/proto.js';
+import { parseSpec }   from '/horizon/indicators.js';
+import { CHART_TYPES, CHART_TYPE_LABEL } from '/horizon/render/styles.js';
 
 const SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD'];
 const TFS     = ['1s', '5s', '1min', '5min', '15min', '1h', '1day'];

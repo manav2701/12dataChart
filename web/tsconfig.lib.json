@@ -8,7 +8,7 @@
     "strict": true,
     "declaration": true,
     "removeComments": false,
-    "outDir": "public/aether",
+    "outDir": "public/horizon",
     "rootDir": "lib",
     "skipLibCheck": true
   },
