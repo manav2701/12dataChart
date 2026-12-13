@@ -121,6 +121,7 @@ export default function Automations() {
         <nav className="shell-nav">
           <a href="/terminal/">Terminal</a>
           <a href="/horizon/">Horizon</a>
+          <a href="/replay/">Replay</a>
           <a href="/automations/" className="on">Automations</a>
           <a href="/agents/">Agents</a>
         </nav>

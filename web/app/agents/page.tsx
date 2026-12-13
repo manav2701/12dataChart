@@ -33,6 +33,7 @@ export default function AgentsPage() {
         <nav className="shell-nav">
           <a href="/terminal/">Terminal</a>
           <a href="/horizon/">Horizon</a>
+          <a href="/replay/">Replay</a>
           <a href="/automations/">Automations</a>
           <a href="/agents/" className="on">Agents</a>
         </nav>

@@ -211,6 +211,25 @@ nominal 80% band; 0.725 on the harder terminal step, shown next to it,
 because a calibration figure you only quote when it flatters you is not a
 calibration figure.
 
+**Synchronised multi-timeframe replay.** The highest-scoring request we
+found anywhere (231 points, asked for in 2022, still unbuilt): step
+through history and watch the minute, five-minute and fifteen-minute
+charts advance together on one clock.
+
+The part every half-implementation gets wrong is lookahead. At replay
+time T, partway through a fifteen-minute period, that pane must show the
+bar *as it looked at T* — high and low only as far as price has actually
+travelled. Show the finished bar and you are showing the answer while
+asking someone to guess; they will think they read the move correctly,
+when they read the future.
+
+So the coarse panes are never taken from the server's stored coarse
+bars, though it has them and it would be faster. They are rebuilt from
+the minute series truncated at T, which makes lookahead unrepresentable
+rather than merely avoided. Verified against the server's own data: at
+six minutes into a known period the rebuilt bar's open matches to the
+cent, and its high is 47,736.76 against the finished 47,751.82.
+
 **How unusual is this bar?** Not "the range was 33.45", which means
 nothing alone, but where that sits against what this bar is normally
 like. The comparison is against **the same time of day**, not a trailing
@@ -240,6 +259,7 @@ static export; `STATIC_DIR` points the server at it.
 
 - `/terminal/` — the full terminal
 - `/plain/` — the same engine, no framework, no build step
+- `/replay/` — three timeframes, one clock, no lookahead
 - `/horizon/` — the forecast view
 - `/selftest/` — the teardown receipt
 - `/llms.txt`, `/openapi.json`, `/mcp` — for agents

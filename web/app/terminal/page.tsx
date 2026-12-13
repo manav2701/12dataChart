@@ -18,6 +18,7 @@ export default function TerminalPage() {
         <nav className="shell-nav">
           <a href="/terminal/" className="on">Terminal</a>
           <a href="/horizon/">Horizon</a>
+          <a href="/replay/">Replay</a>
           <a href="/automations/">Automations</a>
           <a href="/agents/">Agents</a>
         </nav>
