@@ -224,7 +224,7 @@ export default function Rivals() {
   ];
 
   return (
-    <section className="rv">
+    <section className="rv" id="bench-rivals">
       <h2>Against the other libraries</h2>
       <p className="rv-lead">
         Six engines, the same 100,000 one-minute bars, one at a time so they
@@ -314,6 +314,10 @@ export default function Rivals() {
         100,000 bars are six Float64Arrays and about 4.8&nbsp;MB. It is worth
         reading for the order of magnitude between engines, not for its
         precision.
+      </p>
+      <p className="rv-next">
+        Next: <a href="#bench-agent">what this chart costs an AI agent to read</a>
+        &nbsp;&darr;
       </p>
     </section>
   );

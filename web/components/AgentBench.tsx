@@ -130,7 +130,7 @@ export default function AgentBench() {
   const ours = rows.find((r) => r.id === 'horizon');
 
   return (
-    <section className="rv ag">
+    <section className="rv ag" id="bench-agent">
       <div className="rv-stage" ref={stageEl} aria-hidden="true" />
       <h2>What the chart costs an agent</h2>
       <p className="rv-lede">

@@ -32,10 +32,9 @@ export default function AgentsPage() {
         <a className="shell-mark" href="/"><span className="shell-mark-dot" />Horizon</a>
         <nav className="shell-nav">
           <a href="/terminal/">Terminal</a>
-          <a href="/forecast/">Forecast</a>
-          <a href="/replay/">Replay</a>
           <a href="/automations/">Automations</a>
           <a href="/agents/" className="on">Agents</a>
+          <a href="/bench/">Bench</a>
         </nav>
         <div className="shell-right">
           <a className="btn btn-solid" href="/terminal/">Open terminal</a>

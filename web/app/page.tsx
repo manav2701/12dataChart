@@ -44,9 +44,10 @@ export default function Landing() {
           <a href="#forecast">Forecast</a>
           <a href="#agents">Agents</a>
           <a href="#voice">Voice</a>
+          <a href="/bench/">Bench</a>
         </nav>
         <div className="shell-right">
-          <a className="btn btn-ghost" href="/forecast/">Forecast view</a>
+          <a className="btn btn-ghost" href="/bench/">See the benchmarks</a>
           <a className="btn btn-solid" href="/terminal/">Open terminal</a>
         </div>
       </header>
@@ -67,7 +68,7 @@ export default function Landing() {
         </p>
         <div className="hero-cta">
           <a className="btn btn-solid btn-lg" href="/terminal/">Open the terminal</a>
-          <a className="btn btn-ghost btn-lg" href="#forecast">See what the forecast does</a>
+          <a className="btn btn-ghost btn-lg" href="/bench/">Run the benchmarks yourself</a>
         </div>
 
         <div className="ticker" role="status" aria-live="off">

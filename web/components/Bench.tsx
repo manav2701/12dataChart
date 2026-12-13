@@ -435,7 +435,7 @@ export default function Bench() {
   }, [symbol, running, put]);
 
   return (
-    <main className="bn">
+    <main className="bn" id="bench-engine">
       <header className="bn-top">
         <h1>Chart engine bench</h1>
         <p>
@@ -448,7 +448,13 @@ export default function Bench() {
           a random walk. Lower milliseconds and higher frames per second are
           better.
         </p>
-        <div className="bn-run">
+        <nav className="bn-jump" aria-label="Sections on this page">
+        <span>Three benchmarks on this page:</span>
+        <a href="#bench-engine">1 &middot; our renderer alone</a>
+        <a href="#bench-rivals">2 &middot; against five other libraries</a>
+        <a href="#bench-agent">3 &middot; what it costs an agent</a>
+      </nav>
+      <div className="bn-run">
           <label>
             Symbol
             <input value={symbol} onChange={(e) => setSymbol(e.target.value)} disabled={running} />

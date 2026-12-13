@@ -1744,3 +1744,16 @@ body:has(.bn), body:has(.rv) { height: auto; min-height: 100%; }
 .ag-tbl .ag-win { color: var(--accent-soft); }
 .ag-tbl .ag-no { color: var(--faint); font-size: 12px; }
 .ag { border-top: 1px solid var(--line); margin-top: 8px; }
+
+/* Three benchmarks live on this page and two of them are below the fold.
+   Say so at the top rather than hoping for a scroll. */
+.bn-jump {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin: 0 0 18px; padding: 10px 14px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line); font-size: 12.5px;
+}
+.bn-jump span { color: var(--faint); }
+.bn-jump a { color: var(--accent-soft); text-decoration: none; }
+.bn-jump a:hover { text-decoration: underline; }
+.rv-next { margin: 18px 0 0; font-size: 13px; color: var(--dim); }
+.rv-next a { color: var(--accent-soft); }

@@ -120,10 +120,9 @@ export default function Automations() {
         </a>
         <nav className="shell-nav">
           <a href="/terminal/">Terminal</a>
-          <a href="/forecast/">Forecast</a>
-          <a href="/replay/">Replay</a>
           <a href="/automations/" className="on">Automations</a>
           <a href="/agents/">Agents</a>
+          <a href="/bench/">Bench</a>
         </nav>
         <div className="shell-right">
           <span className="pick-note">Watched on the server, every two seconds.</span>

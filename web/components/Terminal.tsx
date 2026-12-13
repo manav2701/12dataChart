@@ -393,7 +393,7 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
             onClick={() => setPanel((p) => (p === 'horizon' ? 'none' : 'horizon'))}
             title="A forecast as a density of simulated paths, scored against its own history"
           >
-            Horizon
+            Forecast
           </button>
           <button
             className={panel === 'replay' ? 'on' : ''}
