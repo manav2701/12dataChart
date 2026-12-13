@@ -49,7 +49,37 @@ pub struct Hub {
     pub horizon: Vec<HorizonSlot>,
     /// Watch conditions and what to do when they hold.
     pub autos: crate::engine::automation::AutomationStore,
-    seq: std::sync::atomic::AtomicU32,
+    /// One counter per channel, where a channel is one (symbol, timeframe)
+    /// pair -- plus one per symbol for the tick stream, which carries no
+    /// timeframe. See `Seqs`.
+    seqs: Seqs,
+}
+
+/// A sequence number is only worth the four bytes it costs if a gap in it
+/// means something. A single global counter does not: a browser watching
+/// BTC on the minute filters away almost every frame the server sends, so
+/// it sees 7, 23, 41, 88 and cannot tell the frames it discarded from the
+/// frames it never received. That is a sequence number you pay for and
+/// cannot use.
+///
+/// So the counter is per channel, and a channel is exactly what a client
+/// subscribes to. Then consecutive means consecutive, and any jump is a
+/// real loss the client can act on -- which is what the recovery path in
+/// `ws_human` relies on.
+pub struct Seqs {
+    /// `[symbol][timeframe]`.
+    bars: Vec<[std::sync::atomic::AtomicU32; Tf::ALL.len()]>,
+    /// Ticks carry no timeframe, so they are their own channel per symbol.
+    ticks: Vec<std::sync::atomic::AtomicU32>,
+}
+
+impl Seqs {
+    fn new(n: usize) -> Self {
+        Seqs {
+            bars: (0..n).map(|_| std::array::from_fn(|_| std::sync::atomic::AtomicU32::new(0))).collect(),
+            ticks: (0..n).map(|_| std::sync::atomic::AtomicU32::new(0)).collect(),
+        }
+    }
 }
 
 impl Hub {
@@ -76,7 +106,7 @@ impl Hub {
             names: symbols.to_vec(),
             tx,
             tx_json,
-            seq: std::sync::atomic::AtomicU32::new(0),
+            seqs: Seqs::new(symbols.len()),
         })
     }
 
@@ -84,8 +114,24 @@ impl Hub {
         self.index.get(name).copied()
     }
 
-    pub fn next_seq(&self) -> u32 {
-        self.seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    /// The next sequence number on one symbol's bar channel for `tf`.
+    /// First frame on a channel is 1, so 0 can mean "nothing sent yet".
+    pub fn next_bar_seq(&self, sym: u16, tf: Tf) -> u32 {
+        self.seqs.bars[sym as usize][tf.idx()]
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1
+    }
+
+    /// The next sequence number on one symbol's tick channel.
+    pub fn next_tick_seq(&self, sym: u16) -> u32 {
+        self.seqs.ticks[sym as usize].fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+    }
+
+    /// What the last frame sent on a bar channel was numbered, without
+    /// consuming one. A snapshot carries this so the client knows the
+    /// number it should see next.
+    pub fn bar_seq_now(&self, sym: u16, tf: Tf) -> u32 {
+        self.seqs.bars[sym as usize][tf.idx()].load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Bulk-load history for one symbol/timeframe at boot.
@@ -198,4 +244,58 @@ impl Hub {
 pub fn now_ms() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+#[cfg(test)]
+mod seq_tests {
+    use super::*;
+
+    fn hub() -> Arc<Hub> {
+        Hub::new(&["BTC/USD".to_string(), "ETH/USD".to_string()])
+    }
+
+    #[test]
+    fn a_channel_counts_from_one_and_never_skips() {
+        let h = hub();
+        for expected in 1..=5 {
+            assert_eq!(h.next_bar_seq(0, Tf::M1), expected);
+        }
+    }
+
+    #[test]
+    fn channels_do_not_borrow_each_others_numbers() {
+        let h = hub();
+        // Traffic on every other channel, which under one global counter
+        // would have pushed BTC/1min's next number into the hundreds.
+        for _ in 0..100 {
+            h.next_bar_seq(0, Tf::S1);
+            h.next_bar_seq(1, Tf::M1);
+            h.next_tick_seq(0);
+        }
+        // The client watching BTC on the minute still sees its first frame.
+        assert_eq!(h.next_bar_seq(0, Tf::M1), 1);
+    }
+
+    #[test]
+    fn a_snapshot_tells_the_client_what_to_expect_next() {
+        let h = hub();
+        for _ in 0..7 {
+            h.next_bar_seq(0, Tf::M1);
+        }
+        // Reading does not consume: the snapshot says "you have up to 7",
+        // and the next live frame is 8.
+        assert_eq!(h.bar_seq_now(0, Tf::M1), 7);
+        assert_eq!(h.bar_seq_now(0, Tf::M1), 7);
+        assert_eq!(h.next_bar_seq(0, Tf::M1), 8);
+    }
+
+    #[test]
+    fn ticks_are_their_own_channel_not_the_one_second_bars() {
+        let h = hub();
+        // Ticks go out with tf=0 in the header, which is also S1's code.
+        // If they shared a counter, a client watching 1s bars would see
+        // gaps every time a tick went past.
+        h.next_tick_seq(0);
+        h.next_tick_seq(0);
+        assert_eq!(h.next_bar_seq(0, Tf::S1), 1);
+    }
 }

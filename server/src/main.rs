@@ -313,14 +313,19 @@ async fn ingest_loop(hub: Arc<Hub>, mut rx: mpsc::Receiver<Tick>) {
                 hub.settle_horizon(*sym, *tf, bar);
                 hub.metrics.bars_closed.fetch_add(1, Relaxed);
             }
-            let seq = hub.next_seq();
             if bin {
+                // The number is drawn from the channel the frame is going
+                // out on, not from one counter for the whole server, so
+                // that consecutive means consecutive to whoever receives it.
                 let frame = match ev {
-                    Ev::Tick { sym, ts, price } => api::proto::tick(*sym, seq, *ts, *price),
+                    Ev::Tick { sym, ts, price } =>
+                        api::proto::tick(*sym, hub.next_tick_seq(*sym), *ts, *price),
                     Ev::BarUpd { sym, tf, bar } =>
-                        api::proto::bar(api::proto::MSG_BAR_UPD, *sym, tf.code(), seq, bar),
+                        api::proto::bar(api::proto::MSG_BAR_UPD, *sym, tf.code(),
+                            hub.next_bar_seq(*sym, *tf), bar),
                     Ev::BarClose { sym, tf, bar } =>
-                        api::proto::bar(api::proto::MSG_BAR_CLOSE, *sym, tf.code(), seq, bar),
+                        api::proto::bar(api::proto::MSG_BAR_CLOSE, *sym, tf.code(),
+                            hub.next_bar_seq(*sym, *tf), bar),
                 };
                 hub.metrics.ws_frames.fetch_add(1, Relaxed);
                 hub.metrics.ws_bytes.fetch_add(frame.len() as u64, Relaxed);

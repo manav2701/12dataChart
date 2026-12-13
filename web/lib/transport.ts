@@ -1,11 +1,27 @@
 import { Series } from './series';
-import { decode, MSG_SNAPSHOT, MSG_TICK, type Decoded } from './proto';
+import {
+  decode, MSG_BAR_CLOSE, MSG_BAR_UPD, MSG_RESYNC, MSG_SNAPSHOT, MSG_TICK,
+  type Decoded,
+} from './proto';
 
 export type Status = 'connecting' | 'live' | 'reconnecting' | 'closed';
+
+/** What the socket has had to recover from, for anyone who wants to show it. */
+export interface Health {
+  /** Gaps this client detected in the sequence and repaired. */
+  gaps: number;
+  /** Times the server told us it had dropped frames for us. */
+  resyncs: number;
+  /** Times the socket dropped and came back. */
+  reconnects: number;
+  /** Sequence number we expect on the next bar frame. 0 before the snapshot. */
+  expect: number;
+}
 
 export interface FeedHandlers {
   onFrame: (d: Decoded) => void;
   onStatus: (s: Status) => void;
+  onHealth?: (h: Health) => void;
 }
 
 export function apiBase() {
@@ -20,12 +36,25 @@ function wsUrl() {
   return base.replace(/^http/, 'ws') + '/ws';
 }
 
-/** One socket, binary frames, reconnect with backoff. */
+/**
+ * One socket, binary frames, reconnect with backoff.
+ *
+ * The sequence number on each frame is per (symbol, timeframe) and counts
+ * from 1, so this client can tell a frame it filtered from a frame it lost.
+ * On a gap it does not try to patch the hole: it asks for a new snapshot,
+ * because the snapshot is authoritative and a repaired-by-guesswork chart
+ * is worse than a redrawn one.
+ */
 export class Feed {
   private ws?: WebSocket;
   private backoff = 500;
   private closed = false;
   private want: { symbol: string; tf: string; limit: number } | null = null;
+  /** Held so close() can cancel it. A pending reconnect is a live timer. */
+  private retry?: ReturnType<typeof setTimeout>;
+
+  private health: Health = { gaps: 0, resyncs: 0, reconnects: 0, expect: 0 };
+  private opened = false;
 
   constructor(private series: Series, private h: FeedHandlers) {
     this.open();
@@ -40,24 +69,70 @@ export class Feed {
 
     ws.onopen = () => {
       this.backoff = 500;
+      if (this.opened) this.bump({ reconnects: this.health.reconnects + 1 });
+      this.opened = true;
       this.h.onStatus('live');
+      // A reconnect starts a new channel: whatever we were expecting is
+      // meaningless until the next snapshot says otherwise.
+      this.health.expect = 0;
       if (this.want) this.send(this.want);
     };
 
     ws.onmessage = (ev) => {
       if (!(ev.data instanceof ArrayBuffer)) return;
       const d = decode(ev.data, this.series);
+      this.track(d);
       this.h.onFrame(d);
     };
 
     ws.onclose = () => {
       if (this.closed) return;
       this.h.onStatus('reconnecting');
-      setTimeout(() => this.open(), this.backoff);
+      this.retry = setTimeout(() => this.open(), this.backoff);
       this.backoff = Math.min(this.backoff * 2, 8000);
     };
 
     ws.onerror = () => ws.close();
+  }
+
+  /**
+   * Ticks are a channel of their own and carry no timeframe, so they are
+   * not sequence-checked here: losing one costs a flicker of the last
+   * price, which the next tick corrects. Bars are the thing worth
+   * protecting, because a missing bar stays missing.
+   */
+  private track(d: Decoded) {
+    if (d.kind === MSG_TICK) return;
+
+    if (d.kind === MSG_RESYNC) {
+      this.bump({ resyncs: this.health.resyncs + 1 });
+      return; // the snapshot that follows resets `expect`
+    }
+
+    if (d.kind === MSG_SNAPSHOT) {
+      this.bump({ expect: d.seq + 1 });
+      return;
+    }
+
+    if (d.kind === MSG_BAR_UPD || d.kind === MSG_BAR_CLOSE) {
+      if (this.health.expect === 0) {
+        this.health.expect = d.seq + 1;
+        return;
+      }
+      if (d.seq === this.health.expect) {
+        this.health.expect = d.seq + 1;
+        return;
+      }
+      // Out of order or missing. Either way the series can no longer be
+      // trusted, so stop reasoning about it and ask for the truth.
+      this.bump({ gaps: this.health.gaps + 1, expect: 0 });
+      if (this.want) this.send(this.want);
+    }
+  }
+
+  private bump(patch: Partial<Health>) {
+    this.health = { ...this.health, ...patch };
+    this.h.onHealth?.(this.health);
   }
 
   private send(w: { symbol: string; tf: string; limit: number }) {
@@ -66,12 +141,29 @@ export class Feed {
 
   subscribe(symbol: string, tf: string, limit = 100000) {
     this.want = { symbol, tf, limit };
+    this.health.expect = 0;
     if (this.ws?.readyState === WebSocket.OPEN) this.send(this.want);
+  }
+
+  stats(): Health {
+    return this.health;
   }
 
   close() {
     this.closed = true;
-    this.ws?.close();
+    clearTimeout(this.retry);
+    this.retry = undefined;
+    if (this.ws) {
+      // Drop the handlers before closing: onclose would otherwise schedule
+      // a reconnect we just cancelled.
+      this.ws.onopen = null;
+      this.ws.onmessage = null;
+      this.ws.onclose = null;
+      this.ws.onerror = null;
+      this.ws.close();
+      this.ws = undefined;
+    }
+    this.h.onStatus('closed');
   }
 }
 

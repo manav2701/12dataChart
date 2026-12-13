@@ -32,6 +32,20 @@ async fn run(socket: WebSocket, hub: Arc<Hub>) {
     // Filter state: a browser watches exactly one symbol+timeframe at a time.
     let mut want_sym: Option<u16> = None;
     let mut want_tf: u8 = Tf::M1.code();
+    let mut want_tfv: Tf = Tf::M1;
+    let mut want_limit: usize = 3000;
+
+    /// Read the sequence BEFORE the bars, never after. An update landing
+    /// between the two then appears in the snapshot and is sent again, and
+    /// a bar update is an upsert keyed on its timestamp, so applying it
+    /// twice changes nothing. The other order would let that same update
+    /// fall into neither the snapshot nor the client's expected range --
+    /// a hole, silently, which is the whole failure this is here to stop.
+    fn snap(hub: &Arc<Hub>, id: u16, tfv: Tf, n: usize) -> bytes::BytesMut {
+        let seq = hub.bar_seq_now(id, tfv);
+        let bars = hub.tail(id, tfv, n);
+        proto::snapshot(id, tfv.code(), seq, &bars)
+    }
 
     loop {
         tokio::select! {
@@ -51,9 +65,9 @@ async fn run(socket: WebSocket, hub: Arc<Hub>) {
                 want_sym = Some(id);
                 want_tf = tfv.code();
 
-                let n = limit.unwrap_or(3000).min(150_000);
-                let bars = hub.tail(id, tfv, n);
-                let frame = proto::snapshot(id, tfv.code(), hub.next_seq(), &bars);
+                want_tfv = tfv;
+                want_limit = limit.unwrap_or(3000).min(150_000);
+                let frame = snap(&hub, id, tfv, want_limit);
                 if tx.send(Message::Binary(frame.freeze())).await.is_err() {
                     break;
                 }
@@ -73,7 +87,25 @@ async fn run(socket: WebSocket, hub: Arc<Hub>) {
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        tracing::warn!(skipped = n, "client lagged");
+                        // This client fell behind and the broadcast channel
+                        // dropped frames to keep going. Logging it tells us;
+                        // it does not tell the browser, which until now kept
+                        // drawing a chart that was quietly missing bars.
+                        //
+                        // Say so on the wire, then re-send the truth. The
+                        // snapshot is authoritative, so one overrun costs a
+                        // redraw instead of a wrong chart.
+                        tracing::warn!(skipped = n, "client lagged; resyncing");
+                        hub.metrics.resyncs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(id) = want_sym else { continue };
+                        let frame = snap(&hub, id, want_tfv, want_limit);
+                        let notice = proto::resync(id, want_tf, hub.bar_seq_now(id, want_tfv), n);
+                        if tx.send(Message::Binary(notice.freeze())).await.is_err() {
+                            break;
+                        }
+                        if tx.send(Message::Binary(frame.freeze())).await.is_err() {
+                            break;
+                        }
                     }
                     Err(_) => break,
                 }

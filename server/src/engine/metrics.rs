@@ -167,6 +167,9 @@ pub struct Metrics {
     pub ticks: AtomicU64,
     pub bars_closed: AtomicU64,
     pub ws_frames: AtomicU64,
+    /// Times a client fell behind far enough that the broadcast channel
+    /// dropped frames and we had to re-send a snapshot. Should be zero.
+    pub resyncs: AtomicU64,
     pub ws_bytes: AtomicU64,
     pub http_requests: AtomicU64,
     pub chat_parser: AtomicU64,
@@ -192,6 +195,7 @@ impl Metrics {
             ticks: AtomicU64::new(0),
             bars_closed: AtomicU64::new(0),
             ws_frames: AtomicU64::new(0),
+            resyncs: AtomicU64::new(0),
             ws_bytes: AtomicU64::new(0),
             http_requests: AtomicU64::new(0),
             chat_parser: AtomicU64::new(0),
@@ -222,6 +226,7 @@ impl Metrics {
             &self.ticks,
             &self.bars_closed,
             &self.ws_frames,
+            &self.resyncs,
             &self.ws_bytes,
             &self.http_requests,
             &self.chat_parser,
@@ -253,6 +258,7 @@ impl Metrics {
                 "ticks_per_sec": round3(ticks as f64 / up),
                 "bars_closed": self.bars_closed.load(Ordering::Relaxed),
                 "ws_frames": self.ws_frames.load(Ordering::Relaxed),
+                "resyncs": self.resyncs.load(Ordering::Relaxed),
                 "ws_mib": round3(self.ws_bytes.load(Ordering::Relaxed) as f64 / 1_048_576.0),
                 "http_requests": self.http_requests.load(Ordering::Relaxed),
                 "chat_parser": self.chat_parser.load(Ordering::Relaxed),
