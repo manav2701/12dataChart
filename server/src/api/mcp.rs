@@ -177,6 +177,18 @@ pub(crate) fn tools(hub: &Hub) -> Vec<Value> {
             }
         }),
         json!({
+            "name": "interpret",
+            "description": "CALL THIS FIRST whenever someone describes what they want without naming it -- 'is it overbought', 'where might it bounce back to', 'the level it keeps hitting', 'what did people actually pay', 'where is it going'. It returns the name of the tool or indicator they almost certainly mean, a one-sentence plain-English explanation of it, and the exact question to put back to them. Say what it returns and WAIT for their answer; do not apply anything in the same turn. It changes nothing on its own. Do not call it when they already used the right word -- someone who says 'add RSI' wants the RSI, not a lesson.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "phrase": { "type": "string",
+                                "description": "What they said, in their own words." }
+                },
+                "required": ["phrase"]
+            }
+        }),
+        json!({
             "name": "get_levels",
             "description": "Support and resistance derived from swing pivots, clustered by a volatility-scaled tolerance, with touch counts, recency and distance from spot. Nearest levels first.",
             "inputSchema": {
@@ -542,6 +554,29 @@ oldest first, t in unix milliseconds. Latest close {}.",
             Ok(two_part(prose, &data))
         }
 
+        "interpret" => {
+            let phrase = args.get("phrase").and_then(|v| v.as_str()).unwrap_or("");
+            match crate::engine::teach::suggest(phrase) {
+                Some(o) => Ok(text(format!(
+                    "Say this, then wait for their answer: \"{}\"\n\n\
+                     If they say yes, {}",
+                    o.reply,
+                    match (&o.cmd, o.goto) {
+                        (_, Some(g)) => format!("send them to {g}."),
+                        (Some(c), _) => format!(
+                            "call set_view with {}.",
+                            serde_json::to_string(c).unwrap_or_default()
+                        ),
+                        _ => "there is nothing to do.".to_string(),
+                    }
+                ))),
+                None => Ok(text(
+                    "No confident reading of that. Ask them what they would like to see, \
+                     in your own words, rather than guessing."
+                        .to_string(),
+                )),
+            }
+        }
         "set_view" => {
             let (id, name) = arg_sym(hub, args)?;
             let mut cmd: ViewCmd = serde_json::from_value(args.clone())
