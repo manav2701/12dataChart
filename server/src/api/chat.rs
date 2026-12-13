@@ -82,6 +82,11 @@ pub struct ChatReply {
     /// the panel.
     pub us: u64,
     pub ms: u64,
+    /// When the person described something without naming it, what we
+    /// think they meant — with an explanation and a question, and nothing
+    /// applied until they say yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offer: Option<crate::engine::teach::Offer>,
 }
 
 fn done(hub: &Hub, t0: Instant, mut r: ChatReply) -> axum::response::Response {
@@ -146,8 +151,27 @@ pub async fn chat(
                 tools_used: vec![],
                 us: 0,
                 ms: 0,
+                offer: None,
             });
         }
+    }
+
+    // --- what did they mean? --------------------------------------------
+    // The parser found nothing it was sure of. Before paying a model to
+    // guess, see whether this is someone describing a thing they do not
+    // have the name for -- "is it overbought", "where might it bounce
+    // back to". If it is, say what we think they mean, say what that
+    // thing is, and ask. Nothing is applied here on purpose.
+    if let Some(offer) = crate::engine::teach::suggest(&msg) {
+        return done(&hub, t0, ChatReply {
+            reply: offer.reply.clone(),
+            commands: vec![],
+            source: "parser",
+            tools_used: vec![],
+            us: 0,
+            ms: 0,
+            offer: Some(offer),
+        });
     }
 
     // --- the model ------------------------------------------------------
@@ -159,6 +183,7 @@ pub async fn chat(
             tools_used: vec![],
             us: 0,
             ms: 0,
+            offer: None,
         });
     };
 
@@ -170,6 +195,7 @@ pub async fn chat(
             tools_used,
             us: 0,
             ms: 0,
+            offer: None,
         }),
         Err(e) => {
             tracing::warn!(error = %e, "chat model call failed");
@@ -186,6 +212,7 @@ pub async fn chat(
                     tools_used: vec![],
                     us: 0,
                 ms: 0,
+                offer: None,
                 });
             }
             done(&hub, t0, ChatReply {
@@ -195,6 +222,7 @@ pub async fn chat(
                 tools_used: vec![],
                 us: 0,
                 ms: 0,
+                offer: None,
             })
         }
     }

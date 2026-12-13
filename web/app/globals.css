@@ -1279,3 +1279,37 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
   .au-dot.active { animation: none }
   .au-modal, .au-sheet { animation: none }
 }
+
+/* An offer the assistant is making: what it thinks you meant, as a thing
+   you can accept. Deliberately not styled as a primary action — it is a
+   guess, and declining it should be as easy as taking it. */
+.as-offer {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0 6px;
+  flex-wrap: wrap;
+}
+.as-offer button {
+  font: inherit;
+  font-size: 11.5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  /* --accent is the one colour that reads in both themes: light enough on
+     the dark one, dark enough on the light one. --accent-soft is a pale
+     pink in dark mode, so filling with it left pale text on pale ground. */
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-weight: 500;
+  transition: background 120ms ease, color 120ms ease;
+}
+.as-offer button:hover {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.as-offer button.as-no {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--g-300);
+}
+.as-offer button.as-no:hover { background: var(--g-800); color: var(--g-50); }

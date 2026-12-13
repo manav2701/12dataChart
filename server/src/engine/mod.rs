@@ -13,5 +13,6 @@ pub mod ring;
 pub mod state;
 pub mod view;
 pub mod store;
+pub mod teach;
 
 pub use store::Hub;

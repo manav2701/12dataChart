@@ -102,6 +102,22 @@ function widget(): Record<string, (...a: unknown[]) => unknown> | null {
   return (a?.widget as Record<string, (...a: unknown[]) => unknown>) ?? null;
 }
 
+/** Read the first of these getters that exists, widget before chart. */
+function cur(names: string[]): unknown {
+  const w = widget() as unknown as Record<string, unknown> | null;
+  const c = chart() as unknown as Record<string, unknown> | null;
+  for (const host of [w, c]) {
+    if (!host) continue;
+    for (const n of names) {
+      const f = host[n];
+      if (typeof f === 'function') {
+        try { return (f as () => unknown).call(host); } catch { /* next */ }
+      }
+    }
+  }
+  return undefined;
+}
+
 /** Call the first of these that exists, widget before chart. */
 function drive(names: string[], ...args: unknown[]): boolean {
   const w = widget() as unknown as Record<string, unknown> | null;
@@ -155,11 +171,17 @@ export function applyToTerminal(cmd: ViewCmdLike): string | null {
     // the REST paths use; the feed speaks display names ("ETH/USD"). One
     // of them has to convert and it should not be the model.
     const sym = cmd.symbol.includes('/') ? cmd.symbol : cmd.symbol.replace('-', '/');
-    if (drive(['setSymbol'], sym)) said.push(sym);
+    // Setting the symbol it is already on is not free: it starts a fresh
+    // data load, and anything applied in the same command -- an indicator,
+    // a drawing -- is wiped when that load lands. /v1/view names the
+    // current symbol on every call, so this was most of them.
+    if (sym !== cur(['getSymbol']) && drive(['setSymbol'], sym)) said.push(sym);
   }
   if (cmd.interval) {
     const tf = TF[cmd.interval] ?? cmd.interval;
-    if (drive(['switchTimeframe', 'setTimeframe'], tf)) said.push(tf);
+    if (tf !== cur(['getTimeframe', 'getInterval']) && drive(['switchTimeframe', 'setTimeframe'], tf)) {
+      said.push(tf);
+    }
   }
 
   // `indicators` is the complete set; `add`/`remove` are a delta. Doing the
@@ -173,7 +195,18 @@ export function applyToTerminal(cmd: ViewCmdLike): string | null {
   if (cmd.add) { for (const id of cmd.add) add(c, id); said.push(cmd.add.join(', ')); }
 
   if (cmd.chart_type) {
-    if (drive(['applyChartType', 'setChartType'], cmd.chart_type)) said.push(cmd.chart_type);
+    const ty = cmd.chart_type;
+    if (ty !== cur(['getChartType']) && drive(['applyChartType', 'setChartType'], ty)) {
+      said.push(ty);
+    }
+    // Changing symbol or interval starts an async reload, and when that
+    // lands the widget re-applies its own chart type -- so "bitcoin on the
+    // five minute as renko" set renko and then quietly became candles
+    // again. Set it once more after the data settles.
+    if (cmd.symbol || cmd.interval) {
+      setTimeout(() => drive(['applyChartType', 'setChartType'], ty), 450);
+      setTimeout(() => drive(['applyChartType', 'setChartType'], ty), 1200);
+    }
   }
 
   if (cmd.draw) {

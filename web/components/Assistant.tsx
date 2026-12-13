@@ -30,6 +30,22 @@ interface Line {
   live?: boolean;
 }
 
+/**
+ * What the server thinks you meant when you described something without
+ * naming it. It is shown as a button rather than acted on, because
+ * someone who does not know the word "RSI" cannot tell whether the thing
+ * that just appeared is what they asked for.
+ */
+interface Offer {
+  reply: string;
+  label: string;
+  cmd?: Record<string, unknown>;
+  goto?: string;
+}
+
+/** Ways people say yes. Short, because a long list starts matching "no". */
+const YES = /^(y|ye|yes|yep|yeah|yup|sure|ok|okay|please|go on|go ahead|do it|do that|alright|right|fine|sounds good|why not|perfect|great)\b/i;
+
 type Recognition = {
   start: () => void; stop: () => void; abort: () => void;
   continuous: boolean; interimResults: boolean; lang: string;
@@ -79,6 +95,10 @@ export default function Assistant() {
   const [listening, setListening] = useState(false);
   const [level, setLevel] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
+  const [offer, setOffer] = useState<Offer | null>(null);
+  // The ask() closure is recreated often; a ref means a "yes" typed two
+  // renders later still finds the offer it is answering.
+  const pending = useRef<Offer | null>(null);
   const [draft, setDraft] = useState('');
   // On by default. This is a voice agent; having to find a chip before it
   // will say anything is most of what "voice isn't working" means. The
@@ -118,9 +138,56 @@ export default function Assistant() {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'smooth' });
   }, [lines]);
 
+  /**
+   * Say yes to what was offered.
+   *
+   * The command goes back to the server rather than straight to the chart,
+   * so it reaches every open chart and every agent watching, the same way
+   * any other change does.
+   */
+  const accept = useCallback(async (o: Offer) => {
+    pending.current = null;
+    setOffer(null);
+    if (o.goto) { window.location.href = o.goto; return; }
+    if (!o.cmd) return;
+    const sym = (window as unknown as { __aether?: { chart?: { getSymbol?: () => string } } })
+      .__aether?.chart?.getSymbol?.() ?? 'BTC/USD';
+    try {
+      await fetch(`${apiBase()}/v1/view/${sym.replace('/', '-')}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(o.cmd),
+      });
+      // "Add RSI" -> "Added the RSI.", "Draw a trend line" -> "Drew a
+      // trend line." Lowercasing the button label gave "Done — add rsi."
+      const past = o.label
+        .replace(/^Add /, 'Added the ')
+        .replace(/^Draw /, 'Drew ')
+        .replace(/^Open /, 'Opened ');
+      setLines((l) => [...l, { who: 'aether', text: `${past}.` }]);
+      mood('happy');
+    } catch {
+      setLines((l) => [...l, { who: 'aether', text: 'That did not go through.' }]);
+      mood('confused');
+    }
+  }, [mood]);
+
   const ask = useCallback(async (text: string) => {
     const said = text.trim();
     if (!said) return;
+
+    // "Yes" is an answer to the last question, not a new one. Without
+    // this the person agrees to something and the server, which keeps no
+    // session, has no idea what they agreed to.
+    if (pending.current && YES.test(said)) {
+      const o = pending.current;
+      setLines((l) => [...l, { who: 'you', text: said }]);
+      setDraft('');
+      void accept(o);
+      return;
+    }
+    pending.current = null;
+    setOffer(null);
     setLines((l) => [...l, { who: 'you', text: said }]);
     setDraft('');
     mood('thinking', 9000);
@@ -143,6 +210,11 @@ export default function Assistant() {
 
       setLines((l) => [...l, { who: 'aether', text: reply }]);
 
+      if (j.offer) {
+        pending.current = j.offer as Offer;
+        setOffer(j.offer as Offer);
+      }
+
       if (speakBack && voiceAvailable()) {
         setSpeaking(true);
         mood('speaking', 0);
@@ -158,7 +230,7 @@ export default function Assistant() {
       setLines((l) => [...l, { who: 'aether', text: 'The engine did not answer. Is the server up?' }]);
       mood('confused');
     }
-  }, [mood, speakBack]);
+  }, [mood, speakBack, accept]);
 
   const toggleLive = useCallback(async () => {
     if (voice.current) {
@@ -363,6 +435,15 @@ export default function Assistant() {
         {lines.map((l, i) => (
           <p key={i} className={`as-line as-${l.who}`}>{l.text}</p>
         ))}
+        {offer && (
+          <div className="as-offer">
+            <button onClick={() => void accept(offer)}>{offer.label}</button>
+            <button
+              className="as-no"
+              onClick={() => { pending.current = null; setOffer(null); }}
+            >No thanks</button>
+          </div>
+        )}
       </div>
 
       <form
