@@ -1355,3 +1355,20 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
   color: var(--g-300);
 }
 .as-offer button.as-no:hover { background: var(--g-800); color: var(--g-50); }
+
+/* ============================================================
+   Teardown self-check
+   ============================================================ */
+.st { padding: 32px 28px; max-width: 760px; overflow: auto; }
+.st h1 { font-size: 22px; margin: 0 0 10px; }
+.st-lede { color: var(--ink-dim); font-size: 13px; line-height: 1.6; margin: 0 0 20px; }
+.st-table { width: 100%; border-collapse: collapse; margin-top: 22px; font-size: 13px; }
+.st-table th {
+  text-align: left; font-weight: 500; color: var(--ink-faint);
+  font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+  padding: 6px 10px; border-bottom: 1px solid var(--line);
+}
+.st-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.st-table tr.st-bad td { color: #e5484d; }
+.st-verdict { margin-top: 18px; font-size: 14px; color: #26a96c; }
+.st-verdict.st-bad { color: #e5484d; }
