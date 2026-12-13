@@ -146,6 +146,13 @@ export class ChartEngine {
   }
 
   private mk(z: number) {
+    // Every layer is absolutely positioned, so the host has to establish
+    // the containing block. A host left at position:static sends all three
+    // canvases up to the initial containing block instead, where
+    // inset:0 means the whole viewport and the chart covers the page.
+    if (getComputedStyle(this.host).position === 'static') {
+      this.host.style.position = 'relative';
+    }
     const c = document.createElement('canvas');
     // touch-action:none is what stops the browser claiming a drag as a
     // page scroll or a pinch as a page zoom before we ever see it.

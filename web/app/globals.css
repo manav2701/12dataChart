@@ -1666,7 +1666,7 @@ code { font-family: var(--font-mono), ui-monospace, 'Cascadia Code', Menlo, mono
 /* The chart being measured is on the page, not hidden: a benchmark of a
    canvas nobody can see is a benchmark of a canvas nobody can check. */
 .bn-host {
-  height: 340px; border: 1px solid var(--line); border-radius: 12px;
+  position: relative; height: 340px; border: 1px solid var(--line); border-radius: 12px;
   overflow: hidden; background: var(--panel); margin-bottom: 24px;
 }
 .bn-tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
