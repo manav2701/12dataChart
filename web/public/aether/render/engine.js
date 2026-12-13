@@ -1,8 +1,10 @@
 import { IndicatorSet } from '../indicators.js';
 import { unusualBars } from '../unusual.js';
 import { Cloud } from '../horizon.js';
-import { drawAnnos, drawCandles, drawFx, drawGrid, drawUnusual, applyPalette, clearMain, drawHorizon, drawOverlays, xToIdx, } from './layers.js';
+import { drawAnnos, drawCandles, drawFx, drawGrid, drawUnusual, applyPalette, clearMain, drawHorizon, drawOverlays, xToIdx, yToPrice, } from './layers.js';
 import { onTheme, readPalette } from '../theme.js';
+import { idxToT, pointsNeeded } from '../drawings.js';
+import { drawDrawings, hitDrawing } from './drawings.js';
 import { rebuildCloudLUT } from '../horizon.js';
 const PAD_R = 76;
 const PAD_B = 24;
@@ -75,6 +77,18 @@ export class ChartEngine {
     /** The window the marks were computed for, so they are not recomputed
      *  on every frame of a pan that has not moved a whole bar. */
     unusualFor = '';
+    /** The person's own drawings, kept apart from what agents draw. */
+    drawings = [];
+    undoStack = [];
+    tool = 'cursor';
+    /** A two-point drawing waiting for its second point. */
+    draft = null;
+    draftFrom = { x: 0, y: 0 };
+    drewAt = 0;
+    /** The list changed, so the host can store it. */
+    onDrawings;
+    /** One drawing was just completed. */
+    onDrawn;
     dragging = false;
     dragX = 0;
     dragI0 = 0;
@@ -196,6 +210,83 @@ export class ChartEngine {
     }
     get annoCount() {
         return this.annos.length;
+    }
+    setTool(t) {
+        this.tool = t;
+        this.draft = null;
+        this.fx.style.cursor = t === 'eraser' ? 'pointer' : 'crosshair';
+        this.dirtyFx = true;
+    }
+    /** Swap in another list, e.g. on a symbol change. Not undoable. */
+    setDrawings(list) {
+        this.drawings = list;
+        this.undoStack = [];
+        this.draft = null;
+        this.dirtyFx = true;
+    }
+    commitDrawings(next) {
+        this.undoStack.push(this.drawings);
+        if (this.undoStack.length > 50)
+            this.undoStack.shift();
+        this.drawings = next;
+        this.dirtyFx = true;
+        this.onDrawings?.(next);
+    }
+    undoDrawing() {
+        const prev = this.undoStack.pop();
+        if (!prev)
+            return;
+        this.drawings = prev;
+        this.draft = null;
+        this.dirtyFx = true;
+        this.onDrawings?.(prev);
+    }
+    clearDrawings() {
+        this.draft = null;
+        if (this.drawings.length)
+            this.commitDrawings([]);
+        this.dirtyFx = true;
+    }
+    setDrawingText(id, text) {
+        this.commitDrawings(this.drawings.map((d) => (d.id === id ? { ...d, text } : d)));
+    }
+    /** The bar and price under a pixel, snapped to the bar. */
+    pointAt(x, y) {
+        const i = Math.round(xToIdx(Math.min(x, this.g.plotW), this.g, this.v));
+        const py = Math.min(Math.max(y, 0), this.g.plotH);
+        return { t: idxToT(i, this.series, this.tfMs), p: yToPrice(py, this.g, this.v) };
+    }
+    finish(d) {
+        this.draft = null;
+        this.drewAt = performance.now();
+        this.commitDrawings([...this.drawings, d]);
+        this.onDrawn?.(d);
+    }
+    /** A press with a drawing tool in hand. */
+    toolDown(x, y) {
+        if (this.series.len === 0 || x > this.g.plotW)
+            return;
+        if (this.tool === 'eraser') {
+            const hit = hitDrawing(this.drawings, x, y, this.g, this.v, this.series, this.tfMs);
+            if (hit)
+                this.commitDrawings(this.drawings.filter((d) => d !== hit));
+            return;
+        }
+        if (this.tool === 'cursor')
+            return;
+        const pt = this.pointAt(x, y);
+        if (this.draft) {
+            this.finish({ ...this.draft, b: pt });
+            return;
+        }
+        const d = { id: Date.now(), kind: this.tool, a: pt, b: pt };
+        if (pointsNeeded(this.tool) === 1) {
+            this.finish(d);
+            return;
+        }
+        this.draft = d;
+        this.draftFrom = { x, y };
+        this.dirtyFx = true;
     }
     /** Snap back to the right edge showing the most recent `span` bars. */
     resetView() {
@@ -329,7 +420,16 @@ export class ChartEngine {
         el.addEventListener('pointerdown', (e) => {
             live.set(e.pointerId, { x: e.clientX, y: e.clientY });
             el.setPointerCapture(e.pointerId);
+            if (live.size === 1 && this.tool !== 'cursor') {
+                const rect = el.getBoundingClientRect();
+                if (e.button === 0)
+                    this.toolDown(e.clientX - rect.left, e.clientY - rect.top);
+                return;
+            }
             if (live.size === 2) {
+                // A second finger is a zoom, not a second point.
+                this.draft = null;
+                this.dirtyFx = true;
                 // A pinch starting cancels the pan the first finger began, or the
                 // chart lurches sideways as the fingers spread.
                 this.dragging = false;
@@ -370,6 +470,8 @@ export class ChartEngine {
             this.cross.y = e.clientY - rect.top;
             this.cross.on = this.cross.x < this.g.plotW;
             this.reportHover();
+            if (this.draft)
+                this.draft = { ...this.draft, b: this.pointAt(this.cross.x, this.cross.y) };
             if (this.dragging) {
                 const dx = e.clientX - this.dragX;
                 this.v.i0 = this.dragI0 - (dx / this.g.plotW) * this.v.span;
@@ -401,14 +503,35 @@ export class ChartEngine {
             this.dragging = false;
             el.style.cursor = 'crosshair';
         };
-        el.addEventListener('pointerup', end);
-        el.addEventListener('pointercancel', end);
+        // Press, drag, release draws in one gesture. A press released where it
+        // started leaves the draft waiting for a second click.
+        el.addEventListener('pointerup', (e) => {
+            if (this.draft) {
+                const rect = el.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                if (Math.hypot(x - this.draftFrom.x, y - this.draftFrom.y) > 6) {
+                    this.finish({ ...this.draft, b: this.pointAt(x, y) });
+                }
+            }
+            end(e);
+        });
+        el.addEventListener('pointercancel', (e) => {
+            this.draft = null;
+            this.dirtyFx = true;
+            end(e);
+        });
         el.addEventListener('pointerleave', () => {
             this.cross.on = false;
             this.dirtyFx = true;
             this.reportHover();
         });
-        el.addEventListener('dblclick', () => this.resetView());
+        el.addEventListener('dblclick', () => {
+            // Two quick clicks that placed a drawing are not a request to reset.
+            if (this.tool !== 'cursor' || performance.now() - this.drewAt < 600)
+                return;
+            this.resetView();
+        });
     }
     clampView() {
         const n = this.series.len;
@@ -509,6 +632,8 @@ export class ChartEngine {
         if (before.lo !== this.v.pMin || before.hi !== this.v.pMax) {
             this.dirtyBg = true;
             this.dirtyMain = true;
+            // Drawings are pinned to prices, so they move with the scale.
+            this.dirtyFx = true;
         }
         if (this.dirtyBg) {
             drawGrid(this.bgc, this.g, this.v, s, this.tfMs);
@@ -540,6 +665,7 @@ export class ChartEngine {
         }
         if (this.dirtyFx) {
             drawFx(this.fxc, this.g, this.v, s, this.cross, this.tfMs);
+            drawDrawings(this.fxc, this.g, this.v, s, this.tfMs, this.drawings, this.draft);
             drawAnnos(this.fxc, this.g, this.v, s, this.annos, this.cross);
             this.dirtyFx = false;
         }

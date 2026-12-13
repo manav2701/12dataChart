@@ -709,7 +709,32 @@ table.lat tr:hover td { color: var(--text); }
 }
 /* The canvases are absolutely positioned inside this, so it needs to be a
    containing block of its own rather than inheriting the one above. */
-.term-host { position: relative; min-height: 0; }
+.term-host { position: relative; min-height: 0; flex: 1; min-width: 0; }
+
+.term-body { display: flex; min-height: 0; }
+.draw-rail {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  width: 40px; flex: none; padding: 6px 0; overflow-y: auto; scrollbar-width: none;
+  border-right: 1px solid var(--line); background: var(--g-950);
+}
+.draw-rail::-webkit-scrollbar { display: none; }
+.draw-rail button {
+  display: grid; place-items: center; flex: none; width: 30px; height: 28px;
+  padding: 0; border: 0; border-radius: 6px; background: none;
+  color: var(--ink-dim); cursor: pointer;
+}
+.draw-rail button:hover { color: var(--ink-text); background: #151a27; }
+.draw-rail button.on { color: #fff; background: #1e2537; }
+.draw-rail button:disabled { opacity: .35; cursor: default; }
+.draw-rail hr { width: 22px; border: 0; border-top: 1px solid var(--line); margin: 3px 0; }
+.term-note {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 40;
+}
+.term-note input {
+  width: min(320px, 70vw); font: inherit; font-size: 13px; padding: 8px 12px;
+  color: var(--ink-text); background: var(--g-900);
+  border: 1px solid var(--line); border-radius: 9px;
+}
 
 .term-top {
   display: flex; align-items: center; gap: 10px;
@@ -1461,7 +1486,7 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
 
 /* ---- how-unusual readout -------------------------------------------- */
 .term-unusual {
-  position: absolute; left: 14px; bottom: 14px; z-index: 30; width: 286px;
+  position: absolute; left: 54px; bottom: 14px; z-index: 30; width: 286px;
   background: color-mix(in srgb, var(--panel) 92%, transparent);
   border: 1px solid var(--line); border-radius: 11px; padding: 10px 11px;
   backdrop-filter: blur(8px);
@@ -1497,7 +1522,7 @@ code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 
   color: var(--faint); font-size: 10px; line-height: 1.45;
 }
 @media (max-width: 720px) {
-  .term-unusual { left: 8px; right: 8px; width: auto; bottom: 8px; }
+  .term-unusual { left: 48px; right: 8px; width: auto; bottom: 8px; }
   .term-unusual-foot { display: none; }
 }
 .term-marks {

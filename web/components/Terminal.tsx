@@ -29,10 +29,25 @@ import { applyToChart, type ViewCmdLike } from '../lib/drive';
 import { CANDLE_SCHEMES, type CandleScheme } from '../lib/gambit';
 import { applyScheme } from '../lib/theme';
 import { setCurrentSymbol } from '../lib/current';
+import DrawRail from './DrawRail';
+import type { Drawing, Tool } from '../lib/drawings';
 
 const TFS = ['1s', '5s', '1min', '5min', '15min', '1h', '1day'];
 const SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD'];
 const PRESET_INDICATORS = ['ema20', 'ema50', 'sma200', 'rsi14', 'bb20', 'vwap', 'atr14'];
+
+// Drawings are kept per symbol and survive a reload. Storage can be
+// unavailable (private windows), in which case they last as long as the page.
+const drawKey = (symbol: string) => `aether.drawings.${symbol}`;
+
+function loadDrawings(symbol: string): Drawing[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(drawKey(symbol)) ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
 
 function fmtBars(n: number) {
   return n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n);
@@ -67,12 +82,30 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
   // the values it was born with.
   const applyRef = useRef<(c: ViewCmdLike) => void>(() => {});
 
+  const [tool, setTool] = useState<Tool>('cursor');
+  const [drawn, setDrawn] = useState(0);
+  /** The text note waiting for its words. */
+  const [noteId, setNoteId] = useState<number | null>(null);
+  // The engine reports changes from a closure made once; this is the symbol
+  // those drawings belong to.
+  const symbolRef = useRef(symbol);
+
   useEffect(() => {
     const series = new Series(200_000);
     seriesRef.current = series;
 
     const engine = new ChartEngine(hostRef.current!, series, TF_MS[tf]);
     engine.onHover = setHover;
+    engine.onDrawings = (list) => {
+      setDrawn(list.length);
+      try {
+        localStorage.setItem(drawKey(symbolRef.current), JSON.stringify(list));
+      } catch { /* kept in memory only */ }
+    };
+    engine.onDrawn = (d) => {
+      setTool('cursor');
+      if (d.kind === 'note') setNoteId(d.id);
+    };
     engine.onStats = (st) => {
       setStats(st);
       // Piggy-backed on the stats tick rather than given a timer of its
@@ -129,6 +162,31 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
     engineRef.current?.setTimeframe(TF_MS[tf] ?? 60_000);
     feedRef.current?.subscribe(symbol, tf);
   }, [symbol, tf]);
+
+  useEffect(() => {
+    symbolRef.current = symbol;
+    const list = loadDrawings(symbol);
+    engineRef.current?.setDrawings(list);
+    setDrawn(list.length);
+    setNoteId(null);
+  }, [symbol]);
+
+  useEffect(() => {
+    engineRef.current?.setTool(tool);
+  }, [tool]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest?.('input, textarea, select')) return;
+      if (e.key === 'Escape') setTool('cursor');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        engineRef.current?.undoDrawing();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     engineRef.current?.setChartType(type);
@@ -259,7 +317,37 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
         <Chaos corrections={corrections} rejected={rejected} late={health.late} />
       </div>
 
-      <div ref={hostRef} className="term-host" />
+      <div className="term-body">
+        <DrawRail
+          tool={tool}
+          count={drawn}
+          onTool={setTool}
+          onUndo={() => engineRef.current?.undoDrawing()}
+          onClear={() => engineRef.current?.clearDrawings()}
+        />
+        <div ref={hostRef} className="term-host" />
+      </div>
+
+      {noteId !== null && (
+        <form
+          className="term-note"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const text = new FormData(e.currentTarget).get('text')?.toString().trim();
+            if (text) engineRef.current?.setDrawingText(noteId, text);
+            setNoteId(null);
+          }}
+        >
+          <input
+            name="text"
+            autoFocus
+            maxLength={80}
+            placeholder="Note text, then Enter"
+            aria-label="Note text"
+            onKeyDown={(e) => { if (e.key === 'Escape') setNoteId(null); }}
+          />
+        </form>
+      )}
 
       <Unusual readings={readings} live={hover === null} />
 

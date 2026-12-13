@@ -3,6 +3,7 @@ import { Series } from '../series';
 import { IndicatorSet, Spec } from '../indicators';
 import { Forecast } from '../horizon';
 import { Anno } from './layers';
+import { Drawing, Tool } from '../drawings';
 export interface Stats {
     fps: number;
     bars: number;
@@ -74,6 +75,18 @@ export declare class ChartEngine {
     /** The window the marks were computed for, so they are not recomputed
      *  on every frame of a pan that has not moved a whole bar. */
     private unusualFor;
+    /** The person's own drawings, kept apart from what agents draw. */
+    private drawings;
+    private undoStack;
+    private tool;
+    /** A two-point drawing waiting for its second point. */
+    private draft;
+    private draftFrom;
+    private drewAt;
+    /** The list changed, so the host can store it. */
+    onDrawings?: (list: Drawing[]) => void;
+    /** One drawing was just completed. */
+    onDrawn?: (d: Drawing) => void;
     private dragging;
     private dragX;
     private dragI0;
@@ -101,6 +114,18 @@ export declare class ChartEngine {
     setAnnos(list: Anno[]): void;
     addAnno(a: Anno): void;
     get annoCount(): number;
+    setTool(t: Tool): void;
+    /** Swap in another list, e.g. on a symbol change. Not undoable. */
+    setDrawings(list: Drawing[]): void;
+    private commitDrawings;
+    undoDrawing(): void;
+    clearDrawings(): void;
+    setDrawingText(id: number, text: string): void;
+    /** The bar and price under a pixel, snapped to the bar. */
+    private pointAt;
+    private finish;
+    /** A press with a drawing tool in hand. */
+    private toolDown;
     /** Snap back to the right edge showing the most recent `span` bars. */
     resetView(): void;
     /**
