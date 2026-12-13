@@ -87,6 +87,36 @@ fn encode_json(b: &Bar, out: &mut String) {
         b.t, b.o, b.h, b.l, b.c, b.v);
 }
 
+/// Protobuf wire format, hand-rolled.
+///
+/// No `prost`, no `.proto`, no codegen step: the encoding is small enough
+/// to write out, and adding a build-time dependency to measure the cost of
+/// a dependency we chose not to take would be its own kind of answer.
+///
+/// `message Bar { int64 t = 1; double o = 2; double h = 3; double l = 4;
+///                double c = 5; double v = 6; }`
+///
+/// The timestamp is a tag byte plus a varint; each price is a tag byte plus
+/// a fixed64. This is exactly what prost emits for that message.
+#[inline]
+fn encode_proto(b: &Bar, out: &mut Vec<u8>) {
+    out.clear();
+    // field 1, wire type 0 (varint)
+    out.push(0x08);
+    let mut v = b.t as u64;
+    loop {
+        let byte = (v & 0x7f) as u8;
+        v >>= 7;
+        if v == 0 { out.push(byte); break; }
+        out.push(byte | 0x80);
+    }
+    // fields 2..6, wire type 1 (fixed64)
+    for (i, x) in [b.o, b.h, b.l, b.c, b.v].iter().enumerate() {
+        out.push(((i as u8 + 2) << 3) | 1);
+        out.extend_from_slice(&x.to_le_bytes());
+    }
+}
+
 fn main() {
     let n: usize = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(2_000_000);
     let mut x: u64 = 0x2545_F491_4F6C_DD1D;
@@ -125,6 +155,12 @@ fn main() {
     let json_ns = t0.elapsed().as_nanos() as f64 / n as f64;
     let json_bytes = s.len();
 
-    println!("{{\"lang\":\"rust\",\"ticks\":{},\"agg_ns\":{:.1},\"binary_ns\":{:.1},\"json_ns\":{:.1},\"binary_bytes\":{},\"json_bytes\":{},\"late\":{},\"dropped\":{}}}",
-        n, agg_ns, bin_ns, json_ns, bin_bytes, json_bytes, agg.late, agg.dropped);
+    let mut pb = Vec::with_capacity(64);
+    let t0 = std::time::Instant::now();
+    for _ in 0..n { encode_proto(&bar, &mut pb); }
+    let proto_ns = t0.elapsed().as_nanos() as f64 / n as f64;
+    let proto_bytes = pb.len();
+
+    println!("{{\"lang\":\"rust\",\"ticks\":{},\"agg_ns\":{:.1},\"binary_ns\":{:.1},\"json_ns\":{:.1},\"proto_ns\":{:.1},\"binary_bytes\":{},\"json_bytes\":{},\"proto_bytes\":{},\"late\":{},\"dropped\":{}}}",
+        n, agg_ns, bin_ns, json_ns, proto_ns, bin_bytes, json_bytes, proto_bytes, agg.late, agg.dropped);
 }

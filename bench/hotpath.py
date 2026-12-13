@@ -151,11 +151,41 @@ def main():
         s = json.dumps(dict(zip(keys, bar)), separators=(",", ":"))
     json_ns = (time.perf_counter_ns() - t0) / n
 
+    # Protobuf wire format, hand-rolled -- no protobuf package, no .proto,
+    # no codegen. message Bar { int64 t = 1; double o = 2; ... double v = 6; }
+    # Tag byte plus varint for the timestamp; tag byte plus fixed64 per price.
+    F64 = struct.Struct("<d")
+    pb = bytearray(64)
+    t0 = time.perf_counter_ns()
+    for _ in range(n):
+        p = 0
+        pb[p] = 0x08
+        p += 1
+        x = bar[0]
+        while True:
+            byte = x & 0x7F
+            x >>= 7
+            if x == 0:
+                pb[p] = byte
+                p += 1
+                break
+            pb[p] = byte | 0x80
+            p += 1
+        for i in range(5):
+            pb[p] = ((i + 2) << 3) | 1
+            p += 1
+            F64.pack_into(pb, p, bar[i + 1])
+            p += 8
+        proto_len = p
+    proto_ns = (time.perf_counter_ns() - t0) / n
+
     print(json.dumps({
         "lang": "python", "ticks": n,
         "agg_ns": round(agg_ns, 1), "binary_ns": round(bin_ns, 1),
         "json_ns": round(json_ns, 1),
+        "proto_ns": round(proto_ns, 1),
         "binary_bytes": len(buf), "json_bytes": len(s),
+        "proto_bytes": proto_len,
         "late": agg.late, "dropped": agg.dropped,
     }))
 

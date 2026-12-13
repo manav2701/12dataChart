@@ -101,6 +101,29 @@ func encodeBinary(b *Bar, out []byte) []byte {
 	return out
 }
 
+// Protobuf wire format, hand-rolled -- no prost, no .proto, no codegen.
+// message Bar { int64 t = 1; double o = 2; ... double v = 6; }
+// Tag byte plus varint for the timestamp; tag byte plus fixed64 per price.
+func encodeProto(b *Bar, out []byte) []byte {
+	out = out[:0]
+	out = append(out, 0x08)
+	v := uint64(b.t)
+	for {
+		x := byte(v & 0x7f)
+		v >>= 7
+		if v == 0 {
+			out = append(out, x)
+			break
+		}
+		out = append(out, x|0x80)
+	}
+	for i, f := range [5]float64{b.o, b.h, b.l, b.c, b.v} {
+		out = append(out, byte((i+2)<<3)|1)
+		out = binary.LittleEndian.AppendUint64(out, math.Float64bits(f))
+	}
+	return out
+}
+
 func encodeJSON(b *Bar, out []byte) []byte {
 	out = out[:0]
 	out = append(out, `{"t":`...)
@@ -172,6 +195,13 @@ func main() {
 	}
 	jsonNs := float64(time.Since(t0).Nanoseconds()) / float64(n)
 
-	fmt.Printf("{\"lang\":\"go\",\"ticks\":%d,\"agg_ns\":%.1f,\"binary_ns\":%.1f,\"json_ns\":%.1f,\"binary_bytes\":%d,\"json_bytes\":%d,\"late\":%d,\"dropped\":%d}\n",
-		n, aggNs, binNs, jsonNs, binBytes, len(jb), agg.late, agg.dropped)
+	pb := make([]byte, 0, 64)
+	t0 = time.Now()
+	for i := 0; i < n; i++ {
+		pb = encodeProto(&bar, pb)
+	}
+	protoNs := float64(time.Since(t0).Nanoseconds()) / float64(n)
+
+	fmt.Printf("{\"lang\":\"go\",\"ticks\":%d,\"agg_ns\":%.1f,\"binary_ns\":%.1f,\"json_ns\":%.1f,\"proto_ns\":%.1f,\"binary_bytes\":%d,\"json_bytes\":%d,\"proto_bytes\":%d,\"late\":%d,\"dropped\":%d}\n",
+		n, aggNs, binNs, jsonNs, protoNs, binBytes, len(jb), len(pb), agg.late, agg.dropped)
 }

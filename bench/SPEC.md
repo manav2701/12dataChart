@@ -1,4 +1,4 @@
-# The hot path, four ways
+# The hot path, four runtimes, three wire formats
 
 What is measured is the thing that decides whether a chart keeps up: **one
 tick in, seven timeframes updated, one frame out.** Everything else in a
@@ -23,15 +23,20 @@ The tick stream is generated from the same xorshift64 seed in all four
 languages, so every implementation sees byte-identical input. A run is
 reproducible from the seed alone.
 
-## Two wire formats, same data
+## Three wire formats, same data
 
 - **binary** — the 8-byte header and 48-byte bar this project actually
   sends over its WebSocket.
+- **protobuf** — the same bar as `message Bar { int64 t = 1; double o = 2;
+  … double v = 6; }`, hand-encoded: tag byte plus varint for the
+  timestamp, tag byte plus fixed64 per price. This is what a gRPC design
+  would put on the wire.
 - **json** — the same bar as `{"t":…,"o":…,"h":…,"l":…,"c":…,"v":…}`, which
   is what a REST or JSON-over-WebSocket design sends instead.
 
-Both are measured, because "REST instead of a binary socket" is mostly a
-question about this cost multiplied by every bar of every snapshot.
+All three are measured, because "REST instead of a binary socket", and
+"gRPC instead of a binary socket", are mostly questions about this cost
+multiplied by every bar of every snapshot.
 
 ## What this is not
 
@@ -39,4 +44,5 @@ This is a microbenchmark of one loop. It does not measure HTTP overhead,
 TLS, connection handling, garbage-collector pauses under real memory
 pressure, or how any of these languages behave with a thousand live
 sockets attached. It is the narrow comparison it claims to be: the same
-algorithm, the same input, four runtimes, one machine.
+algorithm, the same input, four runtimes, three wire formats, one
+machine.

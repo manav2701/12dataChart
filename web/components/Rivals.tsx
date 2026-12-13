@@ -325,7 +325,13 @@ export default function Rivals() {
         because their shape requires it and ours does not.{' '}
         <b>Pan</b> moves a 2,000-bar window across the whole history for three
         seconds. <b>Heap</b> is the change in used JavaScript heap across the
-        build, and only Chromium reports it.
+        build, and only Chromium reports it &mdash; read that column loosely.
+        The figure is quantised and the collector can run mid-measurement, so
+        a 0.0 means &ldquo;below what the browser will tell us, or already
+        reclaimed&rdquo; and not &ldquo;nothing was allocated&rdquo;: our own
+        100,000 bars are six Float64Arrays and about 4.8&nbsp;MB. It is worth
+        reading for the order of magnitude between engines, not for its
+        precision.
       </p>
     </section>
   );

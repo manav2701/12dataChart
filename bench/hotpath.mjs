@@ -79,6 +79,30 @@ function encodeBinary(t, o, h, l, c, v) {
   return 56;
 }
 
+// Protobuf wire format, hand-rolled -- no protobufjs, no .proto, no
+// codegen. message Bar { int64 t = 1; double o = 2; ... double v = 6; }
+// Tag byte plus varint for the timestamp; tag byte plus fixed64 per price.
+const pbuf = new Uint8Array(64);
+const pdv = new DataView(pbuf.buffer);
+function encodeProto(t, o, h, l, c, v) {
+  let p = 0;
+  pbuf[p++] = 0x08;
+  let x = BigInt(t);
+  for (;;) {
+    const byte = Number(x & 0x7fn);
+    x >>= 7n;
+    if (x === 0n) { pbuf[p++] = byte; break; }
+    pbuf[p++] = byte | 0x80;
+  }
+  const vals = [o, h, l, c, v];
+  for (let i = 0; i < 5; i++) {
+    pbuf[p++] = ((i + 2) << 3) | 1;
+    pdv.setFloat64(p, vals[i], true);
+    p += 8;
+  }
+  return p;
+}
+
 function encodeJson(t, o, h, l, c, v) {
   return JSON.stringify({ t, o, h, l, c, v });
 }
@@ -127,8 +151,14 @@ t0 = process.hrtime.bigint();
 for (let i = 0; i < n; i++) s = encodeJson(...bar);
 const jsonNs = Number(process.hrtime.bigint() - t0) / n;
 
+let protoBytes = 0;
+t0 = process.hrtime.bigint();
+for (let i = 0; i < n; i++) protoBytes = encodeProto(...bar);
+const protoNs = Number(process.hrtime.bigint() - t0) / n;
+
 console.log(JSON.stringify({
   lang: 'node', ticks: n,
   agg_ns: +aggNs.toFixed(1), binary_ns: +binNs.toFixed(1), json_ns: +jsonNs.toFixed(1),
-  binary_bytes: binBytes, json_bytes: s.length, late: agg.late, dropped: agg.dropped,
+  proto_ns: +protoNs.toFixed(1),
+  binary_bytes: binBytes, json_bytes: s.length, proto_bytes: protoBytes, late: agg.late, dropped: agg.dropped,
 }));

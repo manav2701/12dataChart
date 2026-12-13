@@ -298,10 +298,20 @@ them one at a time. All four report the same 13,636 late corrections and 6
 dropped ticks out of two million, which is how you know they did the same
 work. Results and what they do and do not prove are in
 [bench/BENCHMARKS.md](bench/BENCHMARKS.md). The short version: Rust and Go
-are the same answer (99.5 ns against 118.5 ns a tick), Node is 9.5x
-slower and still fast enough, CPython is 92x slower and is not, and the
+are the same answer (96.5 ns against 123.6 ns a tick), Node is 10x
+slower and still fast enough, CPython is 99x slower and is not, and the
 binary wire format beats JSON by 2.4x in bytes and far more in the work
 of encoding and decoding them.
+
+The same file measures a third wire format, Protobuf, because an earlier
+draft argued about where gRPC would land instead of measuring it. The
+result is partly against us and is reported that way: **Protobuf is
+smaller than our record, 52 bytes against 56**, and costs 2.1x more to
+encode in Rust and 4.2x more in Node. Neither number is why this project
+does not use gRPC. A browser cannot open a gRPC stream without a proxy,
+gRPC-Web is server-streaming only, and a tagged message still has to be
+walked field by field into the `Float64Array` the renderer reads from,
+where a fixed 48-byte record is read straight into it.
 
 ## Three bugs the fuzzers found
 
