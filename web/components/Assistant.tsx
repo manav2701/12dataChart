@@ -91,7 +91,11 @@ const STT_ERROR: Record<string, string> = {
 };
 
 export default function Assistant() {
-  const [open, setOpen] = useState(true);
+  /* Closed on arrival. It used to open over the chart on every load, which
+     put a chat panel on top of the one thing a visitor came to look at --
+     and on top of the forecast panel too, if that was open. The launcher
+     is still one click away. */
+  const [open, setOpen] = useState(false);
   const [emotion, setEmotion] = useState<Emotion>('idle');
   const [listening, setListening] = useState(false);
   const [level, setLevel] = useState(0);

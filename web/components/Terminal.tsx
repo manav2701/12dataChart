@@ -418,10 +418,10 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
         />
         <div ref={hostRef} className="term-host">
           {panel === 'horizon' && (
-            <aside className="term-panel term-panel-side" aria-label="Horizon">
+            <aside className="term-panel term-panel-side" aria-label="Forecast">
               <header className="term-panel-top">
-                <b>Horizon</b>
-                <button onClick={() => setPanel('none')} aria-label="Close Horizon">&times;</button>
+                <b>Forecast</b>
+                <button onClick={() => setPanel('none')} aria-label="Close the forecast">&times;</button>
               </header>
               <div className="term-panel-body">
                 <HorizonPanel

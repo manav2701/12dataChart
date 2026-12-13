@@ -60,7 +60,7 @@ export default function HorizonPanel({
   return (
     <>
       <div className="rail-sub">
-        HORIZON
+        FORECAST
         <button onClick={onToggle} data-on={enabled}>{enabled ? 'on' : 'off'}</button>
       </div>
 
