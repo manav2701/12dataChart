@@ -18,6 +18,18 @@ pub struct Config {
     pub llm_model: String,
     /// Server-side speech to text, same provider.
     pub stt_model: String,
+
+    /// Gemini Live: real speech in, real speech out, over one socket.
+    /// Absent is supported -- the browser's own recogniser still works,
+    /// it is just markedly worse at accented English in a loud room.
+    pub gemini_key: Option<String>,
+    /// These live models are NOT in the /v1beta/models listing; asking for
+    /// one that is listed, such as gemini-omni-1.2-flash, closes the socket
+    /// with 1008 "not found". Probed on 13 Dec: gemini-3.8-live completes
+    /// setup in ~0.8s, gemini-4-live in ~1.5s.
+    pub gemini_live_model: String,
+    /// Prebuilt voice name. Puck reads as a person rather than an airport.
+    pub gemini_voice: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,6 +72,10 @@ impl Config {
                 .unwrap_or_else(|_| "openai/gpt-oss-120b".into()),
             stt_model: std::env::var("STT_MODEL")
                 .unwrap_or_else(|_| "whisper-large-v3-turbo".into()),
+            gemini_key: env("GEMINI_API_KEY"),
+            gemini_live_model: env("GEMINI_LIVE_MODEL")
+                .unwrap_or_else(|| "gemini-3.8-live".into()),
+            gemini_voice: env("GEMINI_VOICE").unwrap_or_else(|| "Puck".into()),
             synth_history_bars: env("SYNTH_HISTORY")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(120_000),

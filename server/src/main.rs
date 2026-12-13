@@ -112,6 +112,8 @@ async fn main() -> anyhow::Result<()> {
         .merge(
             Router::new()
                 .route("/v1/chat", axum::routing::post(api::chat::chat))
+                // Live voice needs the Gemini key, so it rides with chat.
+                .route("/v1/voice", get(api::voice::handler))
                 .with_state((hub.clone(), Arc::new(cfg.clone()))),
         )
         .fallback_service(serve)

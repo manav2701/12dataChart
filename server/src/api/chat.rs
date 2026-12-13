@@ -349,7 +349,7 @@ async fn run_model(
 
 /// An MCP tool result is a list of content blocks; a chat model wants one
 /// string.
-fn flatten(v: &Value) -> String {
+pub(crate) fn flatten(v: &Value) -> String {
     let mut out = String::new();
     if let Some(items) = v["content"].as_array() {
         for i in items {

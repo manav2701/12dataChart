@@ -22,8 +22,14 @@ import { apiBase } from '../lib/transport';
 import {
   setSpeaking, speak, stop as stopSpeech, voiceAvailable, warmVoices,
 } from '../lib/speak';
+import { LiveVoice, liveSupported } from '../lib/voice/live';
 
-interface Line { who: 'you' | 'aether'; text: string }
+interface Line {
+  who: 'you' | 'aether';
+  text: string;
+  /** A streaming live-voice transcript, which later fragments append to. */
+  live?: boolean;
+}
 
 type Recognition = {
   start: () => void; stop: () => void; abort: () => void;
@@ -80,6 +86,12 @@ export default function Assistant() {
   // utterance until a click anyway, which the mic button provides.
   const [speakBack, setSpeakBack] = useState(true);
   const rec = useRef<Recognition | null>(null);
+  // The good voice: real audio both ways through Gemini Live. Kept beside
+  // the browser recogniser rather than replacing it, because this one needs
+  // a server key and a working network and the other needs neither.
+  const [live, setLive] = useState(false);
+  const [liveState, setLiveState] = useState<'off' | 'opening' | 'on'>('off');
+  const voice = useRef<LiveVoice | null>(null);
   // Whether the user asked it to stop, as opposed to the recogniser giving
   // up on its own -- which it does constantly, and silently.
   const halted = useRef(false);
@@ -143,6 +155,77 @@ export default function Assistant() {
       mood('confused');
     }
   }, [mood, speakBack]);
+
+  const toggleLive = useCallback(async () => {
+    if (voice.current) {
+      voice.current.stop();
+      voice.current = null;
+      setLive(false);
+      setLiveState('off');
+      setEmotion('idle');
+      return;
+    }
+    if (!liveSupported()) {
+      setLines((l) => [...l, { who: 'aether', text: 'This browser cannot capture audio. Chrome or Edge can.' }]);
+      mood('confused');
+      return;
+    }
+    // The two voices must not both be running: the recogniser would hear
+    // the reply and the model would hear itself.
+    rec.current?.stop();
+    stopSpeech();
+    setSpeaking(false);
+    setLiveState('opening');
+
+    const v = new LiveVoice({
+      onReady: () => { setLive(true); setLiveState('on'); setEmotion('listening'); },
+      onHeard: (t) => { if (t.trim()) setDraft(t); },
+      onSaid: (t) => {
+        if (!t.trim()) return;
+        // Transcript arrives in fragments; glue them onto the last line
+        // rather than filling the log with syllables.
+        setLines((l) => {
+          const last = l[l.length - 1];
+          if (last && last.who === 'aether' && last.live) {
+            return [...l.slice(0, -1), { ...last, text: last.text + t }];
+          }
+          return [...l, { who: 'aether', text: t, live: true }];
+        });
+      },
+      onTool: (name, args, ok) => {
+        if (name === 'set_view' && ok) {
+          // The model changed the chart server-side; mirror it into the
+          // terminal the user is looking at.
+          applyToTerminal(args as Parameters<typeof applyToTerminal>[0]);
+        }
+        mood(ok ? 'happy' : 'confused');
+      },
+      onLevel: (x) => setLevel(Math.min(1, x * 2.2)),
+      onSpeaking: (on) => setEmotion(on ? 'speaking' : 'listening'),
+      onError: (m) => {
+        setLines((l) => [...l, { who: 'aether', text: m }]);
+        mood('confused');
+        setLive(false);
+        setLiveState('off');
+      },
+      onClosed: () => { voice.current = null; setLive(false); setLiveState('off'); },
+    });
+    voice.current = v;
+    try {
+      await v.start();
+    } catch (e) {
+      voice.current = null;
+      setLiveState('off');
+      const why = e instanceof Error && /denied|not allowed|Permission/i.test(e.message)
+        ? 'The microphone is blocked. Allow it in the padlock menu next to the address bar.'
+        : 'Could not start live voice. The microphone button still works.';
+      setLines((l) => [...l, { who: 'aether', text: why }]);
+      mood('confused');
+    }
+  }, [mood]);
+
+  // Never leave a microphone open behind a closed tab.
+  useEffect(() => () => { voice.current?.stop(); }, []);
 
   const toggleMic = useCallback(() => {
     if (listening) { halted.current = true; rec.current?.stop(); return; }
@@ -235,6 +318,8 @@ export default function Assistant() {
             : emotion === 'speaking' ? 'speaking'
             : emotion === 'confused' ? 'did not follow'
             : emotion === 'happy' ? 'done'
+            : live ? 'live \u2014 just talk'
+            : liveState === 'opening' ? 'connecting\u2026'
             : 'ask for what you want to see'
           }</span>
         </div>
@@ -250,6 +335,12 @@ export default function Assistant() {
           }}
           title="Speak the replies out loud"
         >voice</button>
+        <button
+          className={`as-chip${live ? ' live' : ''}`}
+          onClick={() => void toggleLive()}
+          disabled={liveState === 'opening'}
+          title="Real speech both ways, through Gemini Live"
+        >{liveState === 'opening' ? '\u2026' : 'live'}</button>
         <button className="as-chip" onClick={() => setOpen(false)} aria-label="Hide">&times;</button>
       </header>
 

@@ -1067,3 +1067,28 @@ table.lat tr:hover td { color: var(--text); }
 .snip::-webkit-scrollbar, .snip-big::-webkit-scrollbar { height: 7px; width: 7px; }
 .snip::-webkit-scrollbar-thumb, .snip-big::-webkit-scrollbar-thumb { background: var(--g-700); border-radius: 4px; }
 code { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: .92em; color: var(--g-50); }
+
+/* The live-voice chip. It is a different thing from the speak-back chip
+   next to it -- that one reads replies with the operating system's voice,
+   this one opens a real two-way audio session -- so it gets its own
+   colour rather than the same "on" treatment. */
+.as-chip.live {
+  background: var(--accent);
+  border-color: var(--accent-soft);
+  color: #fff;
+  box-shadow: 0 0 16px -4px var(--accent);
+}
+.as-chip.live::before {
+  content: '';
+  display: inline-block;
+  width: 6px; height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #fff;
+  animation: as-live-pulse 1.6s ease-in-out infinite;
+}
+@keyframes as-live-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .25 } }
+.as-chip:disabled { opacity: .55; cursor: progress }
+@media (prefers-reduced-motion: reduce) {
+  .as-chip.live::before { animation: none }
+}
