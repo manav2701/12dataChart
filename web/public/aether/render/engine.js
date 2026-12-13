@@ -1,6 +1,7 @@
 import { IndicatorSet } from '../indicators.js';
+import { unusualBars } from '../unusual.js';
 import { Cloud } from '../horizon.js';
-import { drawAnnos, drawCandles, drawFx, drawGrid, applyPalette, clearMain, drawHorizon, drawOverlays, xToIdx, } from './layers.js';
+import { drawAnnos, drawCandles, drawFx, drawGrid, drawUnusual, applyPalette, clearMain, drawHorizon, drawOverlays, xToIdx, } from './layers.js';
 import { onTheme, readPalette } from '../theme.js';
 import { rebuildCloudLUT } from '../horizon.js';
 const PAD_R = 76;
@@ -61,6 +62,19 @@ export class ChartEngine {
     lastDraw = 0;
     stats = { fps: 0, bars: 0, visible: 0, drawMs: 0 };
     onStats;
+    /**
+     * The bar under the cursor, or null when the cursor has left the
+     * plot. Fired only when it changes, so a host can hang an expensive
+     * readout off it without throttling.
+     */
+    onHover;
+    lastHover = null;
+    /** Mark bars that are unusual for their time of day. Off by default. */
+    markUnusual = false;
+    unusualHits = [];
+    /** The window the marks were computed for, so they are not recomputed
+     *  on every frame of a pan that has not moved a whole bar. */
+    unusualFor = '';
     dragging = false;
     dragX = 0;
     dragI0 = 0;
@@ -355,6 +369,7 @@ export class ChartEngine {
             this.cross.x = e.clientX - rect.left;
             this.cross.y = e.clientY - rect.top;
             this.cross.on = this.cross.x < this.g.plotW;
+            this.reportHover();
             if (this.dragging) {
                 const dx = e.clientX - this.dragX;
                 this.v.i0 = this.dragI0 - (dx / this.g.plotW) * this.v.span;
@@ -391,6 +406,7 @@ export class ChartEngine {
         el.addEventListener('pointerleave', () => {
             this.cross.on = false;
             this.dirtyFx = true;
+            this.reportHover();
         });
         el.addEventListener('dblclick', () => this.resetView());
     }
@@ -514,6 +530,11 @@ export class ChartEngine {
             // be checked showing nothing to check.
             drawHorizon(this.mainc, this.g, this.v, s, this.fc, this.cloud, this.ghosts);
             drawCandles(this.mainc, this.g, this.v, s, this.type);
+            if (this.markUnusual) {
+                const { first, last } = this.visibleRange();
+                this.refreshUnusual(first, last);
+                drawUnusual(this.mainc, this.g, this.v, s, this.unusualHits);
+            }
             drawOverlays(this.mainc, this.g, this.v, s, this.inds.lines);
             this.dirtyMain = false;
         }
@@ -537,6 +558,54 @@ export class ChartEngine {
             this.frames = 0;
             this.fpsAt = now;
             this.onStats?.(this.stats);
+        }
+    }
+    setMarkUnusual(on) {
+        this.markUnusual = on;
+        this.unusualFor = '';
+        this.dirtyMain = true;
+    }
+    get marksUnusual() {
+        return this.markUnusual;
+    }
+    /**
+     * Pick the unusual bars, but only when the window has actually moved.
+     *
+     * The selection walks up to sixty days back per visible bar. That is
+     * a few thousand reads -- nothing once, and far too much sixty times
+     * a second, so it is keyed on the window and the series length.
+     */
+    refreshUnusual(first, last) {
+        if (!this.markUnusual) {
+            if (this.unusualHits.length)
+                this.unusualHits = [];
+            return;
+        }
+        const key = `${first}:${last}:${this.series.len}:${this.tfMs}`;
+        if (key === this.unusualFor)
+            return;
+        this.unusualFor = key;
+        this.unusualHits = unusualBars(this.series, first, last + 1, this.tfMs);
+    }
+    /**
+     * Tell the host which bar the cursor is over, when it changes.
+     *
+     * Rounded to a bar index rather than passed as a pixel, because the
+     * host is asking a question about a bar and should not have to know
+     * how the view maps to the screen -- that knowledge belongs here.
+     */
+    reportHover() {
+        if (!this.onHover)
+            return;
+        let idx = null;
+        if (this.cross.on) {
+            const i = Math.round(xToIdx(this.cross.x, this.g, this.v));
+            if (i >= 0 && i < this.series.len)
+                idx = i;
+        }
+        if (idx !== this.lastHover) {
+            this.lastHover = idx;
+            this.onHover(idx);
         }
     }
     /** Benchmark hook: pan across the whole history and report worst frame. */

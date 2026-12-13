@@ -112,3 +112,16 @@ export declare function drawAnnos(ctx: CanvasRenderingContext2D, g: Geom, v: Vie
  *  that it is first. */
 export declare function clearMain(ctx: CanvasRenderingContext2D, g: Geom): void;
 export declare function drawHorizon(ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series, fc: Forecast | null, cloud: Cloud | null, ghosts?: boolean): void;
+/**
+ * A small mark above each bar that is unusual for its time of day.
+ *
+ * Drawn as a caret rather than a shaded candle on purpose: colour on
+ * the bar itself already means direction, and overloading it would make
+ * a red candle and an unusual candle compete for the same cue. A mark
+ * above the high sits in empty space and reads at a glance.
+ *
+ * The indices are computed outside this function and handed in. Picking
+ * them walks up to sixty days of history per bar, which is fine once
+ * when the view changes and wasteful sixty times a second.
+ */
+export declare function drawUnusual(ctx: CanvasRenderingContext2D, g: Geom, v: View, s: Series, hits: number[]): void;

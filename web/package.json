@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test": "tsc -p tsconfig.lib.json && python scripts-fix-esm.py public/aether && node --test \"test/*.test.mjs\""
   },
   "dependencies": {
     "next": "^16.5.1",

@@ -20,6 +20,8 @@ import { Series } from '../lib/series';
 import { ChartEngine, Stats } from '../lib/render/engine';
 import { Feed, Health, Status, apiBase } from '../lib/transport';
 import Chaos from './Chaos';
+import Unusual from './Unusual';
+import { Reading, unusual } from '../lib/unusual';
 import { MSG_BAR_CLOSE, MSG_BAR_UPD, MSG_SNAPSHOT, TF_MS } from '../lib/proto';
 import { parseSpec } from '../lib/indicators';
 import { CHART_TYPES, CHART_TYPE_LABEL, type ChartType } from '../lib/render/styles';
@@ -55,6 +57,10 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
   // is a read of the truth rather than a tally kept alongside it.
   const [corrections, setCorrections] = useState(0);
   const [rejected, setRejected] = useState(0);
+  // Which bar the readout is describing. null means "the live one".
+  const [hover, setHover] = useState<number | null>(null);
+  const [readings, setReadings] = useState<Reading[]>([]);
+  const [marks, setMarks] = useState(false);
 
   // The SSE handler is created once but needs today's symbol, interval and
   // indicator set, so it reads them through a ref rather than closing over
@@ -66,6 +72,7 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
     seriesRef.current = series;
 
     const engine = new ChartEngine(hostRef.current!, series, TF_MS[tf]);
+    engine.onHover = setHover;
     engine.onStats = (st) => {
       setStats(st);
       // Piggy-backed on the stats tick rather than given a timer of its
@@ -126,6 +133,27 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
   useEffect(() => {
     engineRef.current?.setChartType(type);
   }, [type]);
+
+  useEffect(() => {
+    engineRef.current?.setMarkUnusual(marks);
+  }, [marks]);
+
+  // The readout is recomputed on a timer rather than on every frame.
+  // The comparison walks up to sixty days back, which is cheap but not
+  // free, and a figure that changes four times a second is unreadable
+  // anyway. When the cursor is off the chart it describes the live bar,
+  // so the panel always has something to say.
+  useEffect(() => {
+    const tick = () => {
+      const series = seriesRef.current;
+      if (!series || !series.len) return;
+      const i = hover ?? series.len - 1;
+      setReadings(unusual(series, i, TF_MS[tf] ?? 60_000));
+    };
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [hover, tf, symbol]);
 
   useEffect(() => {
     engineRef.current?.setIndicators(inds.map(parseSpec).filter((x) => x !== null));
@@ -220,10 +248,20 @@ export default function Terminal({ scheme = 'classic' }: { scheme?: CandleScheme
             : `recovered ${recovered}`}
         </span>
 
+        <button
+          className={`term-marks${marks ? ' on' : ''}`}
+          onClick={() => setMarks((v) => !v)}
+          title="Mark every bar whose range is in the top 5% for its time of day"
+        >
+          mark unusual
+        </button>
+
         <Chaos corrections={corrections} rejected={rejected} late={health.late} />
       </div>
 
       <div ref={hostRef} className="term-host" />
+
+      <Unusual readings={readings} live={hover === null} />
 
       {toast && <div className="term-toast">{toast}</div>}
     </div>

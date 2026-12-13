@@ -211,6 +211,18 @@ nominal 80% band; 0.725 on the harder terminal step, shown next to it,
 because a calibration figure you only quote when it flatters you is not a
 calibration figure.
 
+**How unusual is this bar?** Not "the range was 33.45", which means
+nothing alone, but where that sits against what this bar is normally
+like. The comparison is against **the same time of day**, not a trailing
+average: markets have a shape to the day, and a trailing window calls
+every quiet overnight bar suspiciously calm and every ordinary morning
+bar an event, so the reading is loudest exactly when it is least
+informative. Falls back to a trailing window when there is too little
+history, and says which it used. Volume is read when a feed carries it
+and reports `not in this feed` when it does not, because every crypto
+pair on Twelve Data returns zero and a percentile over a column of zeros
+would be a confident-looking lie.
+
 **An agent can drive the screen.** Voice, `/v1/chat`, an MCP tool or a
 bare `curl` all end at the same broadcast, and the chart moves for
 everyone watching it. An agent asking for a tool the renderer does not
@@ -220,6 +232,7 @@ have is told so by name rather than quietly given a trend line.
 
 ```
 cd server && cargo run --release        # :8080, synthetic feed
+cd web && npm test                      # the core, on Node's own runner
 ```
 
 With `TD_API_KEY` set it uses the real Twelve Data feed. `web/` builds a

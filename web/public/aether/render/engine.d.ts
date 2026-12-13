@@ -61,6 +61,19 @@ export declare class ChartEngine {
     private lastDraw;
     stats: Stats;
     onStats?: (s: Stats) => void;
+    /**
+     * The bar under the cursor, or null when the cursor has left the
+     * plot. Fired only when it changes, so a host can hang an expensive
+     * readout off it without throttling.
+     */
+    onHover?: (idx: number | null) => void;
+    private lastHover;
+    /** Mark bars that are unusual for their time of day. Off by default. */
+    private markUnusual;
+    private unusualHits;
+    /** The window the marks were computed for, so they are not recomputed
+     *  on every frame of a pan that has not moved a whole bar. */
+    private unusualFor;
     private dragging;
     private dragX;
     private dragI0;
@@ -121,6 +134,24 @@ export declare class ChartEngine {
     /** Price range from the visible slice only. */
     private autoPrice;
     private loop;
+    setMarkUnusual(on: boolean): void;
+    get marksUnusual(): boolean;
+    /**
+     * Pick the unusual bars, but only when the window has actually moved.
+     *
+     * The selection walks up to sixty days back per visible bar. That is
+     * a few thousand reads -- nothing once, and far too much sixty times
+     * a second, so it is keyed on the window and the series length.
+     */
+    private refreshUnusual;
+    /**
+     * Tell the host which bar the cursor is over, when it changes.
+     *
+     * Rounded to a bar index rather than passed as a pixel, because the
+     * host is asking a question about a bar and should not have to know
+     * how the view maps to the screen -- that knowledge belongs here.
+     */
+    private reportHover;
     /** Benchmark hook: pan across the whole history and report worst frame. */
     destroy(): void;
 }

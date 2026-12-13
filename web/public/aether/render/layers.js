@@ -917,3 +917,41 @@ function bandFill(ctx, g, v, anchor, origin, lo, hi, fill) {
     ctx.fillStyle = fill;
     ctx.fill();
 }
+/**
+ * A small mark above each bar that is unusual for its time of day.
+ *
+ * Drawn as a caret rather than a shaded candle on purpose: colour on
+ * the bar itself already means direction, and overloading it would make
+ * a red candle and an unusual candle compete for the same cue. A mark
+ * above the high sits in empty space and reads at a glance.
+ *
+ * The indices are computed outside this function and handed in. Picking
+ * them walks up to sixty days of history per bar, which is fine once
+ * when the view changes and wasteful sixty times a second.
+ */
+export function drawUnusual(ctx, g, v, s, hits) {
+    if (!hits.length)
+        return;
+    const bw = g.plotW / v.span;
+    ctx.save();
+    ctx.fillStyle = THEME.inds[1];
+    ctx.globalAlpha = 0.9;
+    const w = Math.max(3, Math.min(7, bw * 0.5));
+    for (const i of hits) {
+        if (i < 0 || i >= s.len)
+            continue;
+        const x = idxToX(i, g, v);
+        if (x < -8 || x > g.plotW + 8)
+            continue;
+        const y = priceToY(s.h[i], g, v) - 6;
+        if (y < -8)
+            continue;
+        ctx.beginPath();
+        ctx.moveTo(x, y + 4);
+        ctx.lineTo(x - w / 2, y - 1);
+        ctx.lineTo(x + w / 2, y - 1);
+        ctx.closePath();
+        ctx.fill();
+    }
+    ctx.restore();
+}
